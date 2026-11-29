@@ -239,7 +239,8 @@ a.gomb { color: var(--zold); }
 .sz-cella.utkozes { background: var(--hiba-h); color: var(--hiba); }
 .sz-mr tr.akt .sz-cella.felig { background: #fff; }
 .sz-pih { color: var(--szurke); font-size: 12px; min-width: 110px; }
-.sz-csaknyomt { display: none; }
+.sz-csaknyomt, .sz-nyomtat-kor { display: none; }
+.sz-nymenu { margin: -4px 0 12px; justify-content: flex-end; }
 /* beállítás: lépések, sablonok, csapatok, játékszerkesztő */
 .sz-lepes { max-width: 760px; }
 .sz-lepes.sz-l1, .sz-lepes.sz-l4, .sz-lepes.sz-mod { max-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
@@ -285,5 +286,22 @@ a.gomb { color: var(--zold); }
   html.ny-mr .sz-mr td, html.ny-mr .sz-mr th { border: 1px solid #999; color: #000; }
   html.ny-mr .sz-mr tr.akt td { background: #fff; }
   html.ny-mr .sz-cella { background: #fff !important; color: #000 !important; outline: 0 !important; padding: 0; }
+  /* kör-lapok: körönként egy fekvő lap */
+  html.ny-kor, html.ny-kor body { background: #fff !important; color: #000; }
+  html.ny-kor body * { visibility: hidden; }
+  html.ny-kor .sz-fej, html.ny-kor .sz-menu, html.ny-kor .sz-oldal { display: none; }
+  html.ny-kor .sz-nyomtat-kor, html.ny-kor .sz-nyomtat-kor * { visibility: visible; }
+  html.ny-kor .sz-nyomtat-kor { display: block; position: absolute; left: 0; top: 0; width: 100%; color: #000; }
+  .ny-lap { break-after: page; }
+  .ny-lap:last-child { break-after: auto; }
+  .ny-cim { display: flex; justify-content: space-between; align-items: baseline; font-size: 18px; margin-bottom: 10px; }
+  .ny-cim span { font-size: 28px; font-weight: 800; }
+  .ny-kortabla { width: 100%; border-collapse: collapse; }
+  .ny-kortabla td { border: 1px solid #999; padding: 8px 10px; vertical-align: top; break-inside: avoid; }
+  .ny-palya { width: 20%; font-size: 18px; font-weight: 800; }
+  .ny-o b { display: block; font-size: 20px; }
+  .ny-kortabla small { display: block; font-size: 14px; color: #333; font-weight: 400; margin-top: 2px; }
+  .ny-vs { width: 28px; text-align: center; font-size: 20px; }
+  .ny-pih { margin-top: 8px; font-size: 15px; }
   html.ny-mr .kicsi { color: #333; }
 }
