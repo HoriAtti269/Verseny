@@ -376,8 +376,9 @@
     if (sorbanE(V)) return generalSorban(V, opciok);
 
     // Karácsonyi sablon: a régi, gépileg ellenőrzött menetrend (verseny közbeni újrasorsolásnál nem)
-    if (!V.kvota && S && S.karacsonyiE(V) && S.karacsonyiMenetrend(F.T)) {
-      var mr = osszerak(V, F, S.karacsonyiMenetrend(F.T));
+    var kValt = S && S.karacsonyiValtozat ? S.karacsonyiValtozat(V) : 'alap';   // 'alap' | 'egybowl' (régi sablonok.js mellett: alap)
+    if (!V.kvota && S && S.karacsonyiE(V) && S.karacsonyiMenetrend(F.T, kValt)) {
+      var mr = osszerak(V, F, S.karacsonyiMenetrend(F.T, kValt));
       return { menetrend: mr, jelentes: ellenor(V, mr), forras: 'sablon' };
     }
 
