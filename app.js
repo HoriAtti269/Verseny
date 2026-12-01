@@ -653,8 +653,11 @@
   // Menetrend
   // =========================================================
   function menetrendHtml() {
+    // 12. rész: Admin-nak telefonon is Nyomtatás / PDF (data-uj9: az összevető teszt nélküle hasonlít)
     var c = cfg(), h = '<h1>Menetrend</h1>';
     if (!c.menetrend) return h + '<div class="sotet"><span class="halv">A menetrend a sorsolás és a start után jelenik meg.</span></div>';
+    if (A.admin) h += '<div class="sor" data-uj9="1" style="justify-content:flex-end;gap:6px">' + sg('nyomtatas') + '<button class="gomb masod' + (A.nyMenu ? ' akt' : '') + '" data-akcio="nyMenu">Nyomtatás / PDF</button></div>' +
+      (A.nyMenu ? '<div data-uj9="1">' + nyValasztoHtml(c) + '</div>' : '');
     var R = c.menetrend.length, lista = meccsek();
     if (A.en && A.en.tipus === 'u') {
       var t = sajatCsapat(), o = 'u' + A.en.azon;
@@ -704,7 +707,8 @@
     var k = A.adminKor || c.kor || 1;
     h += vezSzamlaloHtml(k);
     h += korValaszto('adminKor', k, R) + '<span class="kicsi" style="text-transform:none">Koppints egy meccsre a javításhoz.' + sg('allapotok') + '</span>' + korMeccseiHtml(k, true);
-    return h + vezPihenokHtml(k) + vezQrHtml(false) + lezarasHtml() + felreteszHtml() + visszaHtml() + felretettHtml() + korabbiHtml() + veszelyHtml();
+    // 12. rész: telefonon is nyomtatható QR-lista ('tel')
+    return h + vezPihenokHtml(k) + vezQrHtml('tel') + lezarasHtml() + felreteszHtml() + visszaHtml() + felretettHtml() + korabbiHtml() + veszelyHtml();
   }
   // Szünet / Kör lezárása / a következő kör indítása (körös rész)
   function vezGombokHtml() {
@@ -759,7 +763,7 @@
           (x.tipus !== 'u' ? '' : A.en && A.en.tipus === 'u' && A.en.azon === Number(x.azon) ? '<span class="cimke ok">✓ Ez vagyok én</span><button class="gomb vilagos" style="min-height:36px" data-akcio="enNem">Mégsem én</button>' :
             '<button class="gomb vilagos" style="min-height:36px" data-akcio="enVagyok" data-ertek="' + esc(x.kod) + '">Ez vagyok én</button>') + '</div>';
       });
-      h += '</div>' + (nyomtat ? '<button class="gomb masod" data-akcio="nyomtat" data-ertek="qr">Nyomtatás</button>' : '') + '<button class="gomb masod" data-akcio="kodokBe">Elrejtés</button>';
+      h += '</div>' + (nyomtat === 'tel' ? '<button class="gomb masod" data-uj9="1" data-akcio="nyomtat" data-ertek="qr">Nyomtatás / PDF</button>' : nyomtat ? '<button class="gomb masod" data-akcio="nyomtat" data-ertek="qr">Nyomtatás</button>' : '') + '<button class="gomb masod" data-akcio="kodokBe">Elrejtés</button>';
     }
     return h + '</div>';
   }
@@ -1727,9 +1731,7 @@
   // ---- Menetrend rácsban: sor = kör, oszlop = játék + pálya, a végén „Nem játszik” ----
   function szMenetrendHtml() {
     var c = cfg(), h = '<div class="sor"><h1>Menetrend</h1>' + (c.menetrend ? '<span style="display:flex;align-items:center;gap:6px">' + sg('nyomtatas') + '<button class="gomb masod' + (A.nyMenu ? ' akt' : '') + '" data-akcio="nyMenu">Nyomtatás</button></span>' : '') + '</div>';
-    if (c.menetrend && A.nyMenu) h += '<div class="chipek sz-nymenu"><button class="chip" data-akcio="nyomtat" data-ertek="mr">Teljes menetrend</button>' +
-      c.menetrend.map(function (x, i) { return '<button class="chip" data-akcio="nyomtat" data-ertek="k' + (i + 1) + '">' + (i + 1) + '. kör</button>'; }).join('') +
-      '<button class="chip" data-akcio="nyomtat" data-ertek="kmind">Minden kör külön lapon</button></div>';
+    if (c.menetrend && A.nyMenu) h += nyValasztoHtml(c);
     if (!c.menetrend) return h + '<div class="sotet"><span class="halv">A menetrend a sorsolás és a start után jelenik meg.</span></div>';
     var lista = meccsek(), u = utolsok(), R = c.menetrend.length, Kx = K(), U = c.csapatok.length * Kx, oszl = [], ido2 = idoMeresE(c.beallit);
     c.jatekok.forEach(function (j) {
@@ -1769,6 +1771,12 @@
     }
     h += '</table></div><span class="kicsi" style="text-transform:none">✓ elfogadva · ½ fél beírás · ! ütközés · a futó kör kiemelve' + sg('sz_menetrend') + '</span></div>';
     return h + szKorLapokHtml() + '<span class="kicsi" style="text-transform:none">Kattints egy meccsre a javításhoz, a kör nevére a Vezérlőhöz.</span>';
+  }
+  // ---- Nyomtatás-választó (széles és telefonos nézet közös) ----
+  function nyValasztoHtml(c) {
+    return '<div class="chipek sz-nymenu"><button class="chip" data-akcio="nyomtat" data-ertek="mr">Teljes menetrend</button>' +
+      c.menetrend.map(function (x, i) { return '<button class="chip" data-akcio="nyomtat" data-ertek="k' + (i + 1) + '">' + (i + 1) + '. kör</button>'; }).join('') +
+      '<button class="chip" data-akcio="nyomtat" data-ertek="kmind">Minden kör külön lapon</button></div>';
   }
   // ---- Kör-lapok nyomtatáshoz: körönként egy lap, pályánként a párok és a tagok nevével (képernyőn rejtve) ----
   function szKorLapokHtml() {
@@ -1862,17 +1870,31 @@
     // böngésző-nyomtatás: csak a QR-kódok (qr), a menetrend-rács (mr) vagy a kör-lapok (k3 = 3. kör, kmind = mind) kerülnek a lapra (app.css, @media print)
     // a menetrend és a kör-lapok fekvő lapra mennek; nyomtatás közben a széles nézet marad (szelesLehet)
     nyMenu: function () { A.nyMenu = !A.nyMenu; },
+    // 12. rész: telefonról / álló iPadről is – a ny-… osztály idejére a széles nézet rajzolódik (szelesLehet), utána vissza.
+    // Ha a böngésző nem jelzi a nyomtatás végét (afterprint / print média), keskeny képernyőn a „Vissza” sáv állítja vissza.
     nyomtat: function (d) {
-      var e = String(d.ertek), kor = e.charAt(0) === 'k', oszt = e === 'qr' ? 'ny-qr' : kor ? 'ny-kor' : 'ny-mr', gy = document.documentElement, st = null;
+      var e = String(d.ertek), kor = e.charAt(0) === 'k', oszt = e === 'qr' ? 'ny-qr' : kor ? 'ny-kor' : 'ny-mr', gy = document.documentElement, st = null, sav = null, kesz = false;
+      var pm = window.matchMedia ? window.matchMedia('print') : null;
+      var pmVolt = false, pmFigy = function (ev) { if (!ev) return; if (ev.matches) pmVolt = true; else if (pmVolt) le(); };   // csak ha előbb nyomtatásba váltott
       var le = function () {
+        if (kesz) return; kesz = true;
         gy.classList.remove(oszt); window.removeEventListener('afterprint', le);
+        if (pm) { try { pm.removeEventListener ? pm.removeEventListener('change', pmFigy) : pm.removeListener(pmFigy); } catch (x) {} }
         if (st && st.parentNode) st.parentNode.removeChild(st);
-        if (A.nyKor) { A.nyKor = null; render(true); }
+        if (sav && sav.parentNode) sav.parentNode.removeChild(sav);
+        A.nyKor = null; render(true);
       };
       A.nyMenu = false;
-      if (kor) { A.nyKor = e === 'kmind' ? 'mind' : Number(e.slice(1)); render(true); }
+      gy.classList.add(oszt);
+      if (kor) A.nyKor = e === 'kmind' ? 'mind' : Number(e.slice(1));
+      render(true);
       if (e !== 'qr') { st = document.createElement('style'); st.textContent = '@page { size: landscape; margin: 10mm; }'; document.head.appendChild(st); }
-      gy.classList.add(oszt); window.addEventListener('afterprint', le);
+      if (MQ && !MQ.matches) {
+        sav = document.createElement('button'); sav.className = 'gomb sz-nyvissza'; sav.type = 'button'; sav.textContent = '✕ Vissza (nyomtatás vége)';
+        sav.addEventListener('click', le); document.body.appendChild(sav);
+      }
+      window.addEventListener('afterprint', le);
+      if (pm) { try { pm.addEventListener ? pm.addEventListener('change', pmFigy) : pm.addListener(pmFigy); } catch (x) {} }
       setTimeout(function () { try { window.print(); } catch (x) { le(); } }, 100);
     },
     fset: function (d) {
