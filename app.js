@@ -86,12 +86,53 @@
       if (A.en && v.config.allapot !== 'fut') A.en = null;   // törlés után a régi kód érvénytelen
       if (v.config.allapot !== 'fut') A.kodHibas = false;    // félretett verseny folytatásakor a régi kód újra érvényes lehet
       // közben másik verseny került a helyére (félretétel / folytatás): a kódot újra ellenőriztetjük
-      if (A.vid !== undefined && v.config.vid !== A.vid) { A.kodHibas = false; if (v.en === undefined) A.en = null; }
+      var vidValt = A.vid !== undefined && v.config.vid !== A.vid;
+      if (vidValt) { A.kodHibas = false; if (v.en === undefined) A.en = null; }
       A.vid = v.config.vid;
+      // 13. rész: az Admin körkezelése (visszavonás, törlés, újrakezdés) – minden telefon értesül, a félbehagyott beírás bezárul
+      var kv = v.config.korValt || null, kvJelez = !vidValt && A.korValtT !== undefined && !!kv && kv.t !== A.korValtT && kv.t !== A.sajatValt;
+      A.korValtT = kv ? kv.t : null;
       A.szerver = { config: v.config, beirasok: v.beirasok };
       A.kapcsolat = true;
-      render(false);
+      if (kvJelez) korValtJelez(kv);
+      render(kvJelez);
     }).catch(function () { A.kapcsolat = false; render(false); });
+  }
+  // ---- 13. rész: körkezelés a telefonokon ----
+  function korokSz(k) {
+    k = (k || []).slice().sort(function (a, b) { return a - b; });
+    var foly = k.every(function (x, i) { return !i || x === k[i - 1] + 1; });
+    return k.length === 1 ? k[0] + '.' : foly ? k[0] + '–' + k[k.length - 1] + '.' : k.join('., ') + '.';
+  }
+  function korValtJelez(kv) {
+    var c = cfg(), korok = kv.korok || [], ms = kv.meccsek || [];
+    var erintett = function (m) { return !!m && (korok.indexOf(m.kor) >= 0 || ms.indexOf(m.id) >= 0); };
+    var sz = kv.tipus === 'vissza' ? 'Az Admin visszavonta a(z) ' + korokSz(korok) + ' kört – ' + (kv.uj ? 'most a(z) ' + kv.uj + '. kör megy.' : 'még egy kör sem indult.') :
+      kv.tipus === 'ujraTol' ? (kv.uj ? 'Az Admin újrakezdte a versenyt a(z) ' + kv.uj + '. körtől – az eredmények ettől a körtől törlődtek.' : 'Az Admin újrakezdte a versenyt az elejéről.') :
+      kv.tipus === 'ujra' ? 'Az Admin újrakezdte a(z) ' + korokSz(korok) + ' kört – az eredményeket írjátok be újra.' :
+      kv.tipus === 'nullaz' ? 'Az Admin törölte a(z) ' + korokSz(korok) + ' kör eredményeit – írjátok be újra.' :
+      'Az Admin visszaállított ' + (ms.length > 1 ? ms.length + ' meccset' : 'egy meccset') + ' (' + korokSz(korok) + ' kör) – az eredményt írjátok be újra.';
+    var U = A.urlap, urlapE = !!(U && U.tetelek && U.tetelek.some(function (te) { return erintett(te.m); }));
+    if (A.javit && erintett(keres(A.javit)) && kv.tipus === 'vissza') A.javit = null;
+    if (urlapE) { A.urlap = null; A.uzenet = { tipus: 'hiba', szoveg: sz + ' A félbehagyott beírás nem ment el.' }; return; }
+    var latja = A.admin || kv.tipus === 'vissza' || kv.tipus === 'ujraTol' ||
+      (A.en && meccsek().some(function (m) { return erintett(m) && (A.en.tipus === 'b' ? m.jatekId === A.en.azon : m.oldalak.some(sajatOldalE)); }));
+    if (latja) A.uzenet = { tipus: 'info', szoveg: (A.admin ? 'Egy másik Admin-eszközön: ' : '') + sz };
+  }
+  // a megadott meccsek közül hánynak van eredménye (beírás vagy Admin döntés), körönként
+  function kkTorlendo(ids) {
+    var van = {}, be = {}, r = { db: 0, korok: {} };
+    Object.keys(utolsok()).forEach(function (k) { van[k.split('|')[0]] = 1; });
+    ids.forEach(function (id) { be[id] = 1; });
+    meccsek().forEach(function (m) { if (be[m.id] && van[m.id]) { r.db++; r.korok[m.kor] = (r.korok[m.kor] || 0) + 1; } });
+    return r;
+  }
+  // (ha a böngésző még a régi logika.js-t tartja gyorsítótárban, kaszkád nélkül számol – a szerver úgyis a teljeset törli)
+  function fuggo(c, ids) { return L.fuggoMeccsek ? L.fuggoMeccsek(c, ids) : ids; }
+  function kkKorIds(felt) { return fuggo(cfg(), L.meccsLista(cfg()).filter(felt).map(function (m) { return m.id; })); }
+  function kkReszlet(t) {
+    var k = Object.keys(t.korok).map(Number).sort(function (a, b) { return a - b; });
+    return k.length ? ' (' + k.map(function (x) { return x + '. kör: ' + t.korok[x]; }).join(', ') + ')' : '';
   }
   function kuld(body) {
     A.kuld = true; render(true);
@@ -540,6 +581,15 @@
         (m.kieses ? '' : '<button class="gomb masod" data-akcio="dont" data-ertek="d">Döntetlen</button>') +
         (ad ? '<button class="gomb vesz" data-akcio="dont" data-ertek="">Döntés törlése</button>' : '') + '</div>';
     }
+    // 13. rész: a meccs visszaállítása (minden beírás, döntés és saját tempós indulás törlődik)
+    var c = cfg(), ind = c.indulasok && c.indulasok[m.id], vanE = Object.keys(u).some(function (k) { return k.split('|')[0] === m.id; });
+    if (c.allapot === 'fut' && !c.lezarva && (vanE || ind)) {
+      var tf = kkTorlendo(fuggo(c, [m.id])), tbM = L.tempoBlokk(c, m.kor);
+      h += '<div class="sotet" data-uj9="1" data-uj13="1"><span class="kicsi">A meccs visszaállítása' + sg('meccs_vissza') + '</span>' +
+        '<button class="gomb vesz" data-akcio="meccsVissza">A meccs visszaállítása</button>' +
+        '<span style="font-size:13px;color:var(--szoveg2)">Minden beírás' + (m.jatek.tipus === 'parharc' ? ' és Admin döntés' : '') + ' törlődik' + (tbM ? ', az indulás is: a meccs újra indítható.' : ': a meccs „hiányzik” lesz, és újra beírható.') +
+        (tf.db > (vanE ? 1 : 0) ? ' A tőle függő kieséses meccsek eredménye is törlődik (összesen ' + tf.db + ' meccs' + kkReszlet(tf) + ').' : '') + '</span></div>';
+    }
     return h;
   }
 
@@ -703,7 +753,7 @@
     if (!c.kor) h += '<button class="gomb fo nagy" data-akcio="kor" data-ertek="kovetkezo">1. kör indítása</button>';
     else if (tbV) h += tempoVezerloHtml(tbV);
     else h += vezGombokHtml();
-    h += idoPanelHtml();
+    h += idoPanelHtml() + korKezelesHtml();
     var k = A.adminKor || c.kor || 1;
     h += vezSzamlaloHtml(k);
     h += korValaszto('adminKor', k, R) + '<span class="kicsi" style="text-transform:none">Koppints egy meccsre a javításhoz.' + sg('allapotok') + '</span>' + korMeccseiHtml(k, true);
@@ -776,6 +826,50 @@
     if (tb.ig < R) h += '<button class="gomb fo nagy" data-akcio="kor" data-ertek="kovetkezo">' + (tb.ig + 1) + '. kör indítása' + (ta.kesz ? '' : ' (' + (ta.osszes - ta.db.kesz) + ' meccs nincs kész)') + '</button>';
     else h += '<div class="uzenet ok">Ez az utolsó rész. Ha minden meccs kész, a végeredmény az Állás fülön van.</div>';
     return h;
+  }
+  // ---- 13. rész: Körkezelés (visszavonás, egy kör törlése, újrakezdés egy körtől) ----
+  function korKezelesHtml() {
+    var c = cfg();
+    if (!c || c.allapot !== 'fut' || c.lezarva) return '';
+    var R = c.menetrend.length, tort = c.korTort || [], s = tort[tort.length - 1], vissza = !!s && s.kor < c.kor, i;
+    if (!c.kor && !vissza) return '';
+    var kis = function (t) { return '<span style="font-size:13px;color:var(--szoveg2)">' + t + '</span>'; };
+    var h = '<div class="sotet" data-uj9="1" data-uj13="1"><div class="sor"><span class="kicsi">Körkezelés' + sg('kor_kezeles') + '</span><button class="gomb masod" data-akcio="kkPanel">' + (A.kkNyit ? 'Bezár' : 'Megnyit') + '</button></div>';
+    if (!A.kkNyit) return h + '</div>';
+    if (vissza) {
+      var vk = []; for (i = s.kor + 1; i <= c.kor; i++) vk.push(i);
+      var tv = kkTorlendo(kkKorIds(function (m) { return vk.indexOf(m.kor) >= 0; }));
+      h += '<span class="kicsi">Véletlenül indított kör visszavonása' + sg('kor_vissza') + '</span>';
+      if (A.kkVissza && tv.db) {
+        h += '<span style="font-size:14px">A(z) ' + korokSz(vk) + ' körben már ' + tv.db + ' meccsnek van eredménye' + kkReszlet(tv) + '. Mi legyen velük?</span>' +
+          '<button class="gomb vesz" data-akcio="kkVisszaKuld" data-ertek="torol">Törlöm (' + tv.db + ' meccs eredménye)</button>' +
+          '<button class="gomb masod" data-akcio="kkVisszaKuld" data-ertek="megtart">Megtartom – látszani fognak, ha a kör újra elindul</button>' +
+          '<button class="gomb vilagos" data-akcio="kkVisszaBe">Mégse</button>';
+      } else {
+        h += '<button class="gomb vesz" data-akcio="kkVissza">A(z) ' + c.kor + '. kör visszavonása</button>' +
+          kis((s.kor ? 'Vissza a(z) ' + s.kor + '. körre: az órája, a szünete és a lezárása olyan lesz, mint az indítás előtt (az óra közben is járt).' : 'Vissza az 1. kör előtti állapotba.') +
+            ' A kör később újra elindítható, magától nem indul.' + (tv.db ? ' Ebben a körben már ' + tv.db + ' meccsnek van eredménye – a következő lépésben döntesz róla.' : ''));
+      }
+    }
+    if (c.kor) {
+      var mx = Math.min(c.kor, R), k = A.kkKor && A.kkKor <= mx ? A.kkKor : mx, tb = L.tempoBlokk(c, k);
+      h += '<span class="kicsi">Egy kör eredményei' + sg('kor_valaszt') + '</span>' + korValaszto('kkKor', k, mx);
+      if (tb) h += kis('A(z) ' + k + '. kör saját tempós rész (' + tb.tol + '–' + tb.ig + '. kör): itt egy meccsre koppintva állíthatod vissza a meccset (újraindítható), vagy lent az egész részt kezdheted újra.');
+      else {
+        var tn = kkTorlendo(kkKorIds(function (m) { return m.kor === k; }));
+        h += '<button class="gomb vesz" data-akcio="kkNullaz" data-ertek="' + k + '"' + (tn.db ? '' : ' disabled') + '>A(z) ' + k + '. kör eredményeinek törlése' + (tn.db ? ' (' + tn.db + ')' : '') + '</button>' +
+          kis(tn.db ? 'Csak ennek a körnek' + (Object.keys(tn.korok).length > 1 ? ' és a tőle függő kieséses meccseknek' : '') + ' az eredményei és pihenői törlődnek' + kkReszlet(tn) + '. A mostani kör és az óra megy tovább; az eredmények utólag beírhatók.' : 'Ebben a körben még nincs eredmény.');
+      }
+      var kt = tb ? tb.tol : k, tu = kkTorlendo(kkKorIds(function (m) { return m.kor >= kt; }));
+      h += '<button class="gomb vesz" data-akcio="kkUjra" data-ertek="' + kt + '">' + (tb ? 'A saját tempós rész újrakezdése (' + kt + '. körtől)' : 'Újrakezdés a(z) ' + kt + '. körtől') + '</button>' +
+        kis('A(z) ' + kt + '. kör és minden későbbi kör eredménye törlődik' + (tu.db ? ' (' + tu.db + ' meccs' + kkReszlet(tu) + ')' : ' (most nincs mit törölni)') + ', és a(z) ' + kt + '. kör ' + (tb ? 'elölről indul: minden meccse újra indítható.' : 'a teljes idővel indul.') + ' A korábbi körök maradnak.');
+    }
+    return h + '</div>';
+  }
+  function kkKuld(body, uzenet) {
+    var c = cfg();
+    body.action = 'korKezel'; body.pin = A.pin; body.varKor = c.kor || 0;
+    return kuld(body).then(function (v) { A.sajatValt = v.valt; A.kkVissza = false; if (body.cmd === 'meccs') A.javit = null; A.adminKor = null; A.utolsoFazis = {}; A.pihenVaz = {}; siker(uzenet + ' ✓'); return lekeres(); }).catch(function () { A.kkVissza = false; return lekeres(); });
   }
   // Vissza a beállításhoz: Nem = folytatás módosítással, Igen = újrakezdés az elejéről
   function visszaHtml() {
@@ -1713,14 +1807,14 @@
     var tb = c.kor ? L.tempoBlokk(c) : null;
     if (tb) return h + szTempoHtml(tb);
     return h + '<div class="sz-vez">' +
-      oszlop(oraHtml() + (!c.kor ? '<button class="gomb fo nagy" data-akcio="kor" data-ertek="kovetkezo">1. kör indítása</button>' : vezGombokHtml()) + idoPanelHtml()) +
+      oszlop(oraHtml() + (!c.kor ? '<button class="gomb fo nagy" data-akcio="kor" data-ertek="kovetkezo">1. kör indítása</button>' : vezGombokHtml()) + idoPanelHtml() + korKezelesHtml()) +
       oszlop(vezSzamlaloHtml(k) + valaszto + vezPihenokHtml(k)) +
       oszlop(vezQrHtml(true) + lezarasHtml() + felreteszHtml() + visszaHtml() + felretettHtml() + korabbiHtml() + veszelyHtml(), ' c3') + '</div>';
   }
   // ---- Saját tempó öt oszlopban ----
   function szTempoHtml(tb) {
     var ta = tempoA(tb), h = '';
-    h += '<div class="sz-tfelso"><div class="sz-oszlop">' + oraHtml() + '</div><div class="sz-oszlop">' + tempoVezGombokHtml(tb, ta) + '</div><div class="sz-oszlop">' + idoPanelHtml() + '</div></div>';
+    h += '<div class="sz-tfelso"><div class="sz-oszlop">' + oraHtml() + '</div><div class="sz-oszlop">' + tempoVezGombokHtml(tb, ta) + '</div><div class="sz-oszlop">' + idoPanelHtml() + korKezelesHtml() + '</div></div>';
     h += '<div class="sz-tempo">' + [['megy', 'Most játszik'], ['beir', 'Eredményre vár'], ['mehet', 'Mehet'], ['var', 'Vár'], ['kesz', 'Kész']].map(function (x) {
       var l = ta.sorok.filter(function (s) { return s.all === x[0]; });
       return '<div class="sz-oszlop"><span class="kicsi">' + x[1] + ' (' + l.length + ')</span>' +
@@ -1986,10 +2080,42 @@
         });
       }).catch(function () {});
     },
+    // ---- 13. rész: körkezelés ----
+    kkPanel: function () { A.kkNyit = !A.kkNyit; A.kkVissza = false; },
+    kkKor: function (d) { A.kkKor = Number(d.ertek); },
+    kkVisszaBe: function () { A.kkVissza = false; },
+    kkVissza: function () {
+      var c = cfg(), tort = c.korTort || [], s = tort[tort.length - 1], vk = [], i;
+      if (!s) return;
+      for (i = s.kor + 1; i <= c.kor; i++) vk.push(i);
+      if (kkTorlendo(kkKorIds(function (m) { return vk.indexOf(m.kor) >= 0; })).db) { A.kkVissza = true; return; }   // van eredmény: Törlöm / Megtartom
+      if (!confirm('Visszavonod a(z) ' + c.kor + '. kört? ' + (s.kor ? 'Visszaáll a(z) ' + s.kor + '. kör.' : 'Visszaáll az 1. kör előtti állapot.'))) return;
+      kkKuld({ cmd: 'vissza', torol: true }, 'A(z) ' + c.kor + '. kör visszavonva');
+    },
+    kkVisszaKuld: function (d) {
+      var c = cfg();
+      if (d.ertek === 'torol' && !confirm('Visszavonod a(z) ' + c.kor + '. kört, és törlöd a benne beírt eredményeket? Ez nem vonható vissza.')) return;
+      kkKuld({ cmd: 'vissza', torol: d.ertek === 'torol' }, 'A(z) ' + c.kor + '. kör visszavonva' + (d.ertek === 'torol' ? ', az eredményei törölve' : ', az eredményei megmaradtak'));
+    },
+    kkNullaz: function (d) {
+      var k = Number(d.ertek), t = kkTorlendo(kkKorIds(function (m) { return m.kor === k; }));
+      if (!confirm('Törlöd a(z) ' + k + '. kör eredményeit? ' + t.db + ' meccs eredménye törlődik' + kkReszlet(t) + ', a pihenő-választásokkal együtt. A mostani kör és az óra megy tovább. Ez nem vonható vissza.')) return;
+      kkKuld({ cmd: 'nullaz', kor: k }, 'A(z) ' + k + '. kör eredményei törölve');
+    },
+    kkUjra: function (d) {
+      var k = Number(d.ertek), t = kkTorlendo(kkKorIds(function (m) { return m.kor >= k; }));
+      if (!confirm('Újrakezditek a versenyt a(z) ' + k + '. körtől? A(z) ' + k + '. és minden későbbi kör eredménye törlődik (' + t.db + ' meccs' + kkReszlet(t) + '), és a(z) ' + k + '. kör most újraindul. A korábbi körök maradnak. Ez nem vonható vissza.')) return;
+      kkKuld({ cmd: 'ujraTol', kor: k }, 'Újrakezdve a(z) ' + k + '. körtől');
+    },
+    meccsVissza: function () {
+      var c = cfg(), m = keres(A.javit), t = kkTorlendo(fuggo(c, [m.id]));
+      if (!confirm('Visszaállítod ezt a meccset? Minden beírása törlődik' + (t.db > 1 ? ', a tőle függő kieséses meccsekével együtt (' + t.db + ' meccs)' : '') + '. Ez nem vonható vissza.')) return;
+      kkKuld({ cmd: 'meccs', meccs: m.id }, 'A meccs visszaállítva');
+    },
     korUjra: function () {
       var c = cfg();
       if (!confirm('Újrakezditek a(z) ' + c.kor + '. kört? A kör eddig beírt eredményei törlődnek, az óra a teljes idővel újraindul. A korábbi körök eredményei maradnak.')) return;
-      kuld({ action: 'korUjra', pin: A.pin }).then(function () { A.utolsoFazis = {}; A.pihenVaz = {}; siker('A ' + c.kor + '. kör újraindult ✓'); return lekeres(); }).catch(function () {});
+      kuld({ action: 'korUjra', pin: A.pin, varKor: c.kor }).then(function (v) { A.sajatValt = v.valt; A.utolsoFazis = {}; A.pihenVaz = {}; siker('A ' + c.kor + '. kör újraindult ✓'); return lekeres(); }).catch(function () { return lekeres(); });
     },
     archivTorol: function (d) {
       var x = (A.archiv || []).filter(function (r) { return r.id === d.ertek; })[0];
@@ -2048,8 +2174,9 @@
         }
       }
       var tl = U.tetelek.map(function (te) { return { meccs: te.m.id, oldal: te.oldal, adat: te.adat }; });
-      kuld(U.mod === 'admin' ? { action: 'adminBeir', pin: A.pin, tetelek: tl } : { action: 'beir', k: A.kod, tetelek: tl })
-        .then(function () { A.urlap = null; siker('Elküldve ✓'); return lekeres(); });
+      kuld(U.mod === 'admin' ? { action: 'adminBeir', pin: A.pin, tetelek: tl } : { action: 'beir', k: A.kod, tetelek: tl, kv: A.korValtT || 0 })
+        .then(function () { A.urlap = null; siker('Elküldve ✓'); return lekeres(); })
+        .catch(function (e) { if (/^Közben az Admin/.test(e && e.message || '')) { A.urlap = null; lekeres(); } });
     },
     pihenValaszt: function (d) {
       var v = A.pihenVaz[d.kulcs], r = d.kulcs.split('|');
@@ -2059,7 +2186,7 @@
     },
     pihenMent: function (d) {
       var kulcs = d.kor + '|' + d.oldal;
-      kuld({ action: 'beir', k: A.kod, tetelek: [{ meccs: L.pihenoKulcs(Number(d.kor)), oldal: d.oldal, adat: { pihen: A.pihenVaz[kulcs] } }] })
+      kuld({ action: 'beir', k: A.kod, kv: A.korValtT || 0, tetelek: [{ meccs: L.pihenoKulcs(Number(d.kor)), oldal: d.oldal, adat: { pihen: A.pihenVaz[kulcs] } }] })
         .then(function () { delete A.pihenVaz[kulcs]; siker('Pihenő mentve ✓'); return lekeres(); });
     },
     kodMent: function () {
@@ -2108,7 +2235,7 @@
       var c = cfg();
       if (d.ertek === 'kovetkezo' && c.kor && !confirm(L.tempoBlokk(c) ? 'Indul a(z) ' + L.kovKor(c) + '. kör? A saját tempós rész be nem fejezett meccsei később is beírhatók.' : (c.kor + 1) + '. kör indítása?')) return;
       if (d.ertek === 'lezar' && !confirm('Lezárod a kört? Az óra 0-ra áll.')) return;
-      kuld({ action: 'kor', pin: A.pin, cmd: d.ertek }).then(function () { A.adminKor = null; return lekeres(); });
+      kuld({ action: 'kor', pin: A.pin, cmd: d.ertek, varKor: c.kor || 0 }).then(function () { A.adminKor = null; return lekeres(); }).catch(function () { return lekeres(); });
     },
     javit: function (d) { A.javit = d.meccs; },
     torlesKapcs: function () { A.eredmTorol = !A.eredmTorol; },

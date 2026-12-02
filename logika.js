@@ -790,6 +790,26 @@
     var kesz = sorok.length > 0 && (db.kesz === sorok.length || (stop && !db.megy && !db.beir));
     return { blokk: b, jatek: j, sorok: sorok, db: db, osszes: sorok.length, kesz: kesz, stop: stop };
   }
+  // 13. rész: a megadott meccsek + minden tőlük függő kieséses meccs azonosítója (W:/L: hivatkozás, csoportkör → kiemelés K:)
+  // – ha ezek eredménye törlődik, a függő meccsek párosítása is újra eldől, ezért azok eredménye is törlődik
+  function fuggoMeccsek(cfg, ids) {
+    var lista = meccsLista(cfg), be = {}, csop = {}, valt = true;
+    (ids || []).forEach(function (id) { be[id] = 1; });
+    while (valt) {
+      valt = false;
+      // törölt csoportmeccs: a játék kiemelései (K:) is újra dőlnek el – kivéve, ha a kiemelés rögzített
+      lista.forEach(function (m) { var ag = agrajzFor(cfg, m.jatekId); if (be[m.id] && !m.kieses && m.csoport != null && ag && !ag.seedek) csop[m.jatekId] = 1; });
+      lista.forEach(function (m) {
+        if (be[m.id] || !m.kieses) return;
+        if (m.eredeti.some(function (r) {
+          if (valodiOldal(r)) return false;
+          var t = String(r).charAt(0), x = String(r).slice(2);
+          return t === 'W' || t === 'L' ? !!be[x] : t === 'K' ? !!csop[m.jatekId] : false;
+        })) { be[m.id] = 1; valt = true; }
+      });
+    }
+    return lista.filter(function (m) { return be[m.id]; }).map(function (m) { return m.id; });
+  }
   // A következő indítható kör sorszáma (saját tempós rész után a rész utáni első kör)
   function kovKor(cfg) { var b = tempoBlokk(cfg); return (b ? b.ig : Number(cfg.kor) || 0) + 1; }
   // Minden eredmény beérkezett-e a mostani körben (vagy saját tempós részben) – ettől függ a „Kör vége”
@@ -802,6 +822,7 @@
 
   var Logika = {
     formatumFor: formatumFor, tempoBlokkok: tempoBlokkok, tempoBlokk: tempoBlokk, tempoStopE: tempoStopE, tempoAllapot: tempoAllapot, kovKor: kovKor, szakaszKesz: szakaszKesz,
+    fuggoMeccsek: fuggoMeccsek,
     MIN_JATEKOS: MIN_JATEKOS, MAX_JATEKOS: MAX_JATEKOS, MAX_EGYENI: MAX_EGYENI,
     eloszt: eloszt, csapatBeosztas: csapatBeosztas, valtozatok: valtozatok, egysegSzam: egysegSzam, hatekonySzint: hatekonySzint,
     oldalCsapat: oldalCsapat, oldalEgysegek: oldalEgysegek, oldalTagok: oldalTagok, oldalNev: oldalNev, oldalRovidNev: oldalRovidNev, tagNevek: tagNevek,
