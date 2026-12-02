@@ -10,7 +10,7 @@
   var CSOPORTOK = [
     ['Beállítás – 1. Sablon', [
       ['folytatas', 'Folytatás', 'A legutóbb mentett beállítás töltődik be. Minden megmarad, amit az Admin eddig beállított.'],
-      ['beepitett', 'Beépített sablonok', 'Kész kiindulópontok. A Karácsonyi Kupa a régi, ellenőrzött menetrenddel jön. A többi csak a játékokat és a beállításokat tölti be, utána az Admin mindent módosíthat.'],
+      ['beepitett', 'Beépített sablonok', 'Kész kiindulópontok: a játékokat és a beállításokat töltik be, utána az Admin mindent módosíthat. A Karácsonyi Kupa nincs a listában: ha a beállítások megfelelnek a karácsonyi felállásnak (4 fős csapatok párokban, 6–9 csapat, bowling + biliárd + darts + csocsó + shuffleboard a megszokott pályákkal), a program magától az előre ellenőrzött, ismétlésmentes menetrendet adja – saját sablonból vagy kézzel összerakva is.'],
       ['sajat', 'Saját sablonok', 'Az Admin által mentett beállítások. Szerkesztés: betölti, és a mentés ugyanezt a nevet ajánlja fel. Törlés: végleg eltávolítja.']
     ]],
     ['Beállítás – 2. Létszám', [
@@ -74,6 +74,7 @@
       ['sorsolas', 'Sorsolás / Újrasorsolás', 'Véletlenszerűen osztja a csapatokat a helyekre, elkészíti a menetrendet és ellenőrzi. Az Admin a Startig bármennyiszer újrasorsolhat.'],
       ['ellenorzes', 'Automatikus ellenőrzés', '✓ rendben. ✗ hiba: amíg van, a Start nem indítható. ! figyelmeztetés: megengedett, de újrasorsolással javulhat.'],
       ['karacsony_elteres', 'Nem az ellenőrzött menetrend', 'A Karácsonyi Kupa sablonnál a program előre ellenőrzött, ismétlésmentes menetrendet használ (6–9 csapat; az „egy bowlingos” változat 6 csapat). Ha egy menetrendet befolyásoló beállítás eltér a sablontól (csapatméret, párok, játékok, pályák, hányszor, csapatszám), az általános sorsoló dolgozik – itt látszik, mi tér el. Ha az ellenőrzött menetrendet szeretnéd, állítsd vissza ezeket.'],
+      ['ismetles', 'Ismétlődő párosítás', 'A sorsoló igyekszik úgy párosítani, hogy senki ne játsszon kétszer ugyanazzal, és egy pár / egység lehetőleg ne kerüljön kétszer ugyanazzal a csapattal szembe. Ha ez nem sikerült, itt látszik, kik és hányszor. Ha több a meccs, mint ahány ellenfél lehet, az ismétlés elkerülhetetlen – ezt is kiírja. Keress tovább: ugyanazzal a beosztással kb. 10 másodpercig tovább keres, és csak jobbat tart meg. Sorsolj újra: új sorsolás. Elfogadom így: a Start ezután kérdés nélkül indítható. A karácsonyi felállást (4 fős csapatok párokban, 6–9 csapat, az ismert játékokkal) a program felismeri, és az előre ellenőrzött, ismétlésmentes menetrendet adja.'],
       ['hanyszor_javit', 'Javítsd N-re', 'Ha egy párharcban a résztvevők száma × hányszor páratlan, valakinek kimaradna egy meccs. A gomb a „hányszor” mezőt a javasolt értékre állítja, és újrasorsol (futó verseny módosításánál újra ment).'],
       ['start', 'Start (zárol)', 'Zárolja a csapatokat és a menetrendet, és elkészülnek a QR-kódok. Utána az Admin a Vezérlőből indítja az 1. kört.']
     ]],

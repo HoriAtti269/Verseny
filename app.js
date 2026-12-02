@@ -1498,6 +1498,7 @@
     if (A.V) h += '<button class="opcio akt" data-akcio="lepes" data-ertek="2"><span class="cim" style="font-size:18px">Folytatás: ' + esc(A.V.nev || 'mentett beállítás') + '</span><span class="kicsi">Az eddig beállítottak megmaradnak</span></button>';
     h += '<div class="kicsi">Beépített sablonok' + sg('beepitett') + '</div>';
     SB.LISTA.forEach(function (s) {
+      if (s.rejtett) return;   // 13. rész: a Karácsonyi Kupa nem látszik – a felállást a program a beállításokból ismeri fel
       h += '<button class="opcio" data-akcio="sablon" data-ertek="' + s.id + '"><span class="cim" style="font-size:18px">' + esc(s.nev) + '</span><span class="kicsi" style="text-transform:none;font-weight:500">' + esc(s.leiras) + '</span></button>';
     });
     h += '<div class="kicsi">Saját sablonok' + sg('sajat') + '</div>';
@@ -1828,6 +1829,23 @@
     if (r[2] === 'nev') e.nev = ertek; else e.tagok[Number(r[2].slice(1))] = ertek;
   }
 
+  // 13. rész: ismétlődő párosítások a sorsolás után – kik és hányszor, elkerülhetetlen-e; Keress tovább / Sorsolj újra / Elfogadom így
+  function ismSzam(S2) { var i = S2 && S2.jelentes && S2.jelentes.ismetles; return i ? (i.par || 0) + (i.csapat || 0) : 0; }
+  function ismetlesHtml(S2) {
+    if (!S2 || S2.hiba || !S2.jelentes || !S2.jelentes.ismetles || !ismSzam(S2) || S2.forras === 'bajnoksag') return '';
+    var i = S2.jelentes.ismetles, V = A.V, kor = i.korlat || { par: 0, csapat: 0 }, h = '';
+    var nv = function (o) { return L.oldalNev(V, o); }, csn = function (t) { return (V.csapatok[t] && String(V.csapatok[t].nev || '').trim()) || (t + 1) + '. csapat'; };
+    h += '<div class="uzenet ' + (S2.elfogadva ? 'info' : 'hiba') + '" data-uj9="1" data-uj13="1" style="cursor:default;display:flex;flex-direction:column;gap:4px"><b>Ismétlődő párosítás' + sg('ismetles') + '</b>';
+    if (i.par) h += '<span>Ugyanaz a két fél újra: <b>' + i.par + '</b></span>' + i.lista.slice(0, 6).map(function (x) { return '<span>• ' + esc(nv(x.a)) + ' – ' + esc(nv(x.b)) + ': ' + x.db + '×</span>'; }).join('') + (i.lista.length > 6 ? '<span>… és még ' + (i.lista.length - 6) + '</span>' : '');
+    if (i.csapat) h += '<span>Ugyanazzal az ellenfél-csapattal többször: <b>' + i.csapat + '</b></span>' + i.csapatLista.slice(0, 6).map(function (x) { return '<span>• ' + esc(nv(x.u)) + ' ↔ ' + esc(csn(x.t)) + ': ' + x.db + '×</span>'; }).join('') + (i.csapatLista.length > 6 ? '<span>… és még ' + (i.csapatLista.length - 6) + '</span>' : '');
+    var elk = (kor.par || 0) + (kor.csapat || 0);
+    h += '<span style="font-size:13px">' + (elk >= ismSzam(S2) ? 'Ennyi meccshez kevés a lehetséges ellenfél: ennyi ismétlés elkerülhetetlen.' :
+      (elk ? 'Legalább ' + elk + ' elkerülhetetlen; ' : 'A számok szerint ismétlés nélkül is kijöhetne; ') + 'a „Keress tovább” tovább próbálkozik (kb. 10 mp).') + '</span>';
+    if (S2.elfogadva) h += '<span style="font-weight:700">✓ Elfogadva – a Start indítható.</span>';
+    h += '</div><div class="racs3" data-uj9="1" data-uj13="1"><button class="gomb masod" data-akcio="sorsolTovabb"' + (elk >= ismSzam(S2) ? ' disabled' : '') + '>Keress tovább</button><button class="gomb masod" data-akcio="sorsol">Sorsolj újra</button>' +
+      '<button class="gomb ' + (S2.elfogadva ? 'valasztva' : 'fo') + '" data-akcio="ismElfogad"' + (S2.elfogadva ? ' disabled' : '') + '>Elfogadom így</button></div>';
+    return h;
+  }
   // 13. rész: „Javítsd N-re” – páratlan meccsszámnál a „hányszor” egy kattintással javítható
   function javitGombokHtml(jv2) {
     if (!jv2 || !jv2.ertekek || !jv2.ertekek.length) return '';
@@ -1868,7 +1886,7 @@
         h += '<div class="kicsi">Csoportok</div><div class="sotet" style="gap:4px">' + S2.agrajz.csoportok.map(function (cs, g) { return '<span style="font-size:14px"><b>' + L.csoportNev(g) + ':</b> ' + esc(cs.map(function (o) { return L.oldalNev(vcfg, o); }).join(', ')) + '</span>'; }).join('') + '</div>';
       } else h += '<div class="kicsi">Csapatok a sorsolás után</div><div class="sotet" style="gap:4px">' + A.V.csapatok.map(function (c, t) { return '<span style="font-size:14px">' + (t + 1) + '. ' + esc(c.nev || '(név nélkül)') + '</span>'; }).join('') + '</div>';
     }
-    h += karacsonyElteresHtml(S2);
+    h += karacsonyElteresHtml(S2) + ismetlesHtml(S2);
     var startOk = S2 && !S2.hiba && !S2.jelentes.hibak.length;
     h += '<div class="racs2"><button class="gomb masod" data-akcio="sorsol" style="color:var(--arany);border-color:var(--arany)">' + (S2 ? 'Újrasorsolás' : 'Sorsolás') + '</button><button class="gomb fo" data-akcio="start"' + (startOk ? '' : ' disabled') + '>Start (zárol)</button></div>';
     h += sablonMentGomb();
@@ -2535,6 +2553,22 @@
       var j = A.V.jatekok.filter(function (x) { return x.id === A.szerkJatek; })[0];
       jatekBeallit(j, d.mezo, d.ertek); A.sorsolt = null;
     },
+    // 13. rész: ugyanazokkal a csapat-helyekkel tovább keres (kb. 10 mp); csak a jobbat tartja meg
+    sorsolTovabb: function () {
+      var regi = A.sorsolt;
+      A.sorsolasFut = true; render(true);
+      setTimeout(function () {
+        var uj = null;
+        try { uj = SR.general(A.V, { ido: 12000, tovabb: true }); } catch (e) { uj = null; }
+        var pont = function (x) { var i = x.jelentes.ismetles || {}; return 10 * (i.par || 0) + 3 * (i.csapat || 0); };
+        var jobb = uj && !uj.hiba && !uj.jelentes.hibak.length && ((uj.jelentes.korok <= regi.jelentes.korok && pont(uj) < pont(regi)) || (uj.jelentes.korok < regi.jelentes.korok && pont(uj) <= pont(regi)));
+        A.sorsolasFut = false;
+        if (jobb) { A.sorsolt = uj; siker('Jobbat találtam ✓'); vazMent().catch(function () {}); }
+        else { A.sorsolt = regi; A.uzenet = { tipus: 'info', szoveg: 'Nem találtam jobbat – a mostani menetrend maradt.' }; }
+        render(true);
+      }, 50);
+    },
+    ismElfogad: function () { if (A.sorsolt) A.sorsolt.elfogadva = true; },
     sorsol: function () {
       A.sorsolasFut = true; A.sorsolt = null; render(true);
       setTimeout(function () {
@@ -2547,6 +2581,8 @@
       }, 50);
     },
     start: function () {
+      var isz = ismSzam(A.sorsolt);
+      if (isz && !A.sorsolt.elfogadva && !confirm('A menetrendben ' + isz + ' ismétlődő párosítás van (lásd fent). Így indítod?')) return;
       var ne2 = nevEllenor(A.V);
       if (!confirm((ne2.length ? 'Figyelem, a nevekkel gond lehet:\n' + ne2.slice(0, 10).join('\n') + (ne2.length > 10 ? '\n… és még ' + (ne2.length - 10) : '') + '\n\n' : '') + 'START: a csapatok és a menetrend zárolva lesznek, és elkészülnek a kódok. Mehet?')) return;
       vazMent().then(function () { return kuld({ action: 'start', pin: A.pin, menetrend: A.sorsolt.menetrend, agrajz: A.sorsolt.agrajz || null, agrajzok: A.sorsolt.agrajzok || null }); })

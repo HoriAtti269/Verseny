@@ -310,6 +310,167 @@
   function bitDb(x) { var c = 0; while (x) { c += x & 1; x >>>= 1; } return c; }
 
   // ---------------------------------------------------------
+  // 13. rész: ismétlések számolása, alsó korlát, és az „ellenfél-első” párosítás
+  // ---------------------------------------------------------
+  // Egy menetrend (állomás-körök) ismétlései az előzményekkel együtt:
+  //  par: ugyanaz a két fél újra; csapat: egy egység ugyanazzal az ellenfél-csapattal többször; pont: büntetés
+  function ismetlesSzam(F, korok) {
+    var K = F.K, cs = function (o) { var i = Number(o.slice(1)); return o.charAt(0) === 't' ? i : Math.floor(i / K); };
+    var parok = {}, ec = {};
+    var add = function (a, b) {
+      var k1 = a < b ? a + '|' + b : b + '|' + a; parok[k1] = (parok[k1] || 0) + 1;
+      if (a.charAt(0) === 'u' && K > 1) { ec[a + '>' + cs(b)] = (ec[a + '>' + cs(b)] || 0) + 1; ec[b + '>' + cs(a)] = (ec[b + '>' + cs(a)] || 0) + 1; }
+    };
+    (F.elozmeny || []).forEach(function (p) { add(p[0], p[1]); });
+    korok.forEach(function (k) { k.meccsek.forEach(function (m) { if (m.oldalak.length === 2) add(m.oldalak[0], m.oldalak[1]); }); });
+    var par = 0, csap = 0;
+    Object.keys(parok).forEach(function (k) { if (parok[k] > 1) par += parok[k] - 1; });
+    Object.keys(ec).forEach(function (k) { if (ec[k] > 1) csap += ec[k] - 1; });
+    return { par: par, csapat: csap, pont: 10 * par + 3 * csap };
+  }
+  // Javító lépés: egy körön belül ugyanazon a játékon két meccs ellenfeleinek cseréje (a kvóták nem változnak),
+  // amíg az ismétlések száma csökken
+  function cserelJavit(F, korok, rnd, hatarido) {
+    var K = F.K, cs = function (o) { var i = Number(o.slice(1)); return o.charAt(0) === 't' ? i : Math.floor(i / K); };
+    var akt = ismetlesSzam(F, korok).pont, javult = true;
+    while (javult && akt > 0 && most() < hatarido) {
+      javult = false;
+      for (var r = 0; r < korok.length && akt > 0; r++) {
+        var ml = korok[r].meccsek;
+        for (var i = 0; i < ml.length; i++) for (var j = i + 1; j < ml.length; j++) {
+          var m1 = ml[i], m2 = ml[j];
+          if (m1.jatek !== m2.jatek || m1.oldalak.length !== 2 || m2.oldalak.length !== 2) continue;
+          var a = m1.oldalak[0], b = m1.oldalak[1], c = m2.oldalak[0], d = m2.oldalak[1];
+          var valt = [[[a, c], [b, d]], [[a, d], [c, b]]];
+          for (var v = 0; v < 2; v++) {
+            var p1 = valt[v][0], p2 = valt[v][1];
+            if (cs(p1[0]) === cs(p1[1]) || cs(p2[0]) === cs(p2[1])) continue;
+            var r1 = m1.oldalak, r2 = m2.oldalak;
+            m1.oldalak = p1; m2.oldalak = p2;
+            var uj = ismetlesSzam(F, korok).pont;
+            if (uj < akt) { akt = uj; javult = true; break; }
+            m1.oldalak = r1; m2.oldalak = r2;
+          }
+        }
+      }
+    }
+    return akt;
+  }
+  // Az elkerülhetetlen ismétlések legkisebb száma (ha egy résztvevőnek több meccse van, mint lehetséges ellenfele)
+  function ismetlesKorlat(F) {
+    var K = F.K, T = F.T, U = F.U, parMin = 0, csapMin = 0;
+    var latU = {}, latT = {}, cs = function (o) { var i = Number(o.slice(1)); return o.charAt(0) === 't' ? i : Math.floor(i / K); };
+    (F.elozmeny || []).forEach(function (p) {
+      [[p[0], p[1]], [p[1], p[0]]].forEach(function (q) { (latU[q[0]] = latU[q[0]] || {})[q[1]] = 1; if (q[0].charAt(0) === 'u') (latT[q[0]] = latT[q[0]] || {})[cs(q[1])] = 1; });
+    });
+    var szam = function (o) { return Object.keys(o || {}).length; };
+    for (var u = 0; u < U; u++) {
+      var P = 0; F.allomas.forEach(function (d) { if (d.parharc && !d.csapat) P += d.hk[u]; });
+      if (!P) continue;
+      parMin += Math.max(0, P - ((U - K) - szam(latU['u' + u])));
+      if (K > 1) csapMin += Math.max(0, P - ((T - 1) - szam(latT['u' + u])));
+    }
+    for (var t = 0; t < T; t++) {
+      var Pt = 0; F.allomas.forEach(function (d) { if (d.parharc && d.csapat) Pt += d.hk[t]; });
+      if (Pt) parMin += Math.max(0, Pt - ((T - 1) - szam(latU['t' + t])));
+    }
+    return { par: Math.ceil(parMin / 2), csapat: csapMin, pont: 10 * Math.ceil(parMin / 2) + 3 * csapMin };
+  }
+  // „Ellenfél-első” (a 2026-os karácsonyi kereső módszere): az 1. fázis után körönként előbb ellenfelet választunk
+  // (ismétlés nélkül, ha lehet), utána osztjuk ki a párokat az állomásokra úgy, hogy mindenki minden játékot a
+  // megadott számban játsszon. Csak az egységszintű párharcokat cseréli; a többit (csapatszint, pontgyűjtő) az alap adja.
+  function parositasNyitott(F, R, beo, rnd, alap, hatarido) {
+    var K = F.K, A = F.allomas, G = A.length, r, u, g;
+    var ug = []; A.forEach(function (d, gi) { if (d.parharc && !d.csapat) ug.push(gi); });
+    if (!ug.length) return null;
+    var cs = function (x) { return Math.floor(x / K); };
+    // körönként: aktív egységek és játékonkénti meccsszám
+    var akt = [], hely = [];
+    for (r = 0; r < R; r++) {
+      var l = [], h = {};
+      for (u = 0; u < F.U; u++) { g = beo.up[u][r]; if (g >= 0 && ug.indexOf(g) >= 0) { l.push(u); h[g] = (h[g] || 0) + 1; } }
+      Object.keys(h).forEach(function (x) { h[x] /= 2; });
+      akt.push(l); hely.push(h);
+    }
+    // egységenkénti kvóta játékonként (az 1. fázis szerint – az biztosan kiadja a kvótát)
+    var kv0 = [];
+    for (u = 0; u < F.U; u++) { var q = {}; for (r = 0; r < R; r++) { g = beo.up[u][r]; if (g >= 0 && ug.indexOf(g) >= 0) q[g] = (q[g] || 0) + 1; } kv0.push(q); }
+    var elozo = {}, elozoT = {};
+    (F.elozmeny || []).forEach(function (p) {
+      if (p[0].charAt(0) !== 'u' || p[1].charAt(0) !== 'u') return;
+      var a = Number(p[0].slice(1)), b = Number(p[1].slice(1));
+      elozo[a + '|' + b] = elozo[b + '|' + a] = (elozo[a + '|' + b] || 0) + 1;
+      elozoT[a + '>' + cs(b)] = (elozoT[a + '>' + cs(b)] || 0) + 1; elozoT[b + '>' + cs(a)] = (elozoT[b + '>' + cs(a)] || 0) + 1;
+    });
+    var legjobb = null, probak = 0;
+    // a körök sorrendje: a legkevesebb szabad helyű elöl (ott a legszűkebb a választék)
+    while (most() < hatarido && probak < 20000) {
+      probak++;
+      var lat = {}, latT = {}, k2;
+      for (k2 in elozo) lat[k2] = elozo[k2];
+      for (k2 in elozoT) latT[k2] = elozoT[k2];
+      var koltseg = function (a, b) { return cs(a) === cs(b) ? Infinity : 10 * (lat[a + '|' + b] || 0) + 3 * ((latT[a + '>' + cs(b)] || 0) + (latT[b + '>' + cs(a)] || 0)); };
+      var kv = kv0.map(function (q) { var x = {}; for (var y in q) x[y] = q[y]; return x; });
+      var parok = [], kiosztas = [], jo = true;
+      for (r = 0; r < R && jo; r++) {
+        // ---- egy kör: ellenfél ÉS állomás egyszerre (visszalépéses keresés, a legszűkebb előre) ----
+        var hh = {}; for (var y in hely[r]) hh[y] = hely[r][y];
+        var res = [], gl2 = [], lepes = 0;
+        var jelek = function (a, m, szigoru) {
+          var l = [];
+          m.forEach(function (b) {
+            if (b === a) return;
+            var c = koltseg(a, b);
+            if (!isFinite(c) || (szigoru && c > 0)) return;
+            ug.forEach(function (gg) { if (hh[gg] > 0 && kv[a][gg] > 0 && kv[b][gg] > 0) l.push({ b: b, g: gg, c: c + rnd() * 0.5 }); });
+          });
+          return l;
+        };
+        var bt = function (m, szigoru) {
+          if (!m.length) return true;
+          if (++lepes > 4000) return false;
+          var a = -1, jel = null;
+          for (var q = 0; q < m.length; q++) {
+            var jq = jelek(m[q], m, szigoru);
+            if (!jel || jq.length < jel.length) { a = m[q]; jel = jq; if (!jq.length) return false; }
+          }
+          if (szigoru) kever(jel, rnd); else jel.sort(function (x, z) { return x.c - z.c; });
+          for (var i = 0; i < jel.length; i++) {
+            var b = jel[i].b, gg = jel[i].g;
+            hh[gg]--; kv[a][gg]--; kv[b][gg]--; res.push([a, b]); gl2.push(gg);
+            if (bt(m.filter(function (x) { return x !== a && x !== b; }), szigoru)) return true;
+            hh[gg]++; kv[a][gg]++; kv[b][gg]++; res.pop(); gl2.pop();
+          }
+          return false;
+        };
+        if (!bt(akt[r].slice(), true)) { lepes = 0; if (!bt(akt[r].slice(), false)) { jo = false; break; } }
+        res.forEach(function (p) {
+          var a = p[0], b = p[1];
+          lat[a + '|' + b] = lat[b + '|' + a] = (lat[a + '|' + b] || 0) + 1;
+          latT[a + '>' + cs(b)] = (latT[a + '>' + cs(b)] || 0) + 1; latT[b + '>' + cs(a)] = (latT[b + '>' + cs(a)] || 0) + 1;
+        });
+        parok.push(res); kiosztas.push(gl2);
+      }
+      if (!jo) continue;
+      // ---- 3) összerakás: az alap menetrend egységszintű párharcai helyett az újak ----
+      var korok = alap.korok.map(function (k, rr) {
+        var m2 = k.meccsek.filter(function (m) { return !(ug.indexOf(A.map(function (d) { return d.id; }).indexOf(m.jatek)) >= 0); });
+        var palyak = {};
+        parok[rr].forEach(function (p, i) {
+          var d = A[kiosztas[rr][i]];
+          if (!palyak[d.id]) palyak[d.id] = kever(Array.apply(null, { length: d.palyak }).map(function (_, x) { return x; }), rnd);
+          m2.push({ jatek: d.id, palya: palyak[d.id].shift(), oldalak: rnd() < 0.5 ? ['u' + p[0], 'u' + p[1]] : ['u' + p[1], 'u' + p[0]] });
+        });
+        return { tipus: 'allomas', meccsek: m2 };
+      });
+      var ism = ismetlesSzam(F, korok);
+      if (!legjobb || ism.pont < legjobb.buntetes) legjobb = { korok: korok, buntetes: ism.pont };
+      if (ism.pont === 0) break;
+    }
+    return legjobb;
+  }
+
+  // ---------------------------------------------------------
   // Egyszerre-játékok (kvíz) fordulói és a végső sorrend
   // ---------------------------------------------------------
   function osszerak(V, F, allomasKorok) {
@@ -378,13 +539,18 @@
     if (sorbanE(V)) return generalSorban(V, opciok);
 
     // Karácsonyi sablon: a régi, gépileg ellenőrzött menetrend (verseny közbeni újrasorsolásnál nem)
-    var kValt = S && S.karacsonyiValtozat ? S.karacsonyiValtozat(V) : 'alap';   // 'alap' | 'egybowl' (régi sablonok.js mellett: alap)
-    if (!V.kvota && S && S.karacsonyiE(V) && S.karacsonyiMenetrend(F.T, kValt)) {
-      var mr = osszerak(V, F, S.karacsonyiMenetrend(F.T, kValt));
-      return { menetrend: mr, jelentes: ellenor(V, mr), forras: 'sablon' };
+    // 13. rész: a felállást a beállításokból ismeri fel (sablon-azonosító nélkül); a sablon játékai → a verseny játékai
+    var kMf = S && S.karacsonyiMegfelel ? S.karacsonyiMegfelel(V) : (S && S.karacsonyiE && S.karacsonyiE(V) ? { valt: S.karacsonyiValtozat ? S.karacsonyiValtozat(V) : 'alap', map: {} } : null);
+    if (!V.kvota && kMf && S.karacsonyiMenetrend(F.T, kMf.valt)) {
+      var kKorok = S.karacsonyiMenetrend(F.T, kMf.valt).map(function (k) {
+        return { tipus: k.tipus, meccsek: k.meccsek.map(function (m) { return { jatek: kMf.map[m.jatek] || m.jatek, palya: m.palya, oldalak: m.oldalak }; }) };
+      });
+      var mr = osszerak(V, F, kKorok);
+      var jelS = ellenor(V, mr); jelS.ismetles.korlat = ismetlesKorlat(F);
+      return { menetrend: mr, jelentes: jelS, forras: 'sablon' };
     }
 
-    var legjobb = null, start = most(), R;
+    var legjobb = null, start = most(), R, korlat = ismetlesKorlat(F);
     if (F.allomas.length) {
       for (R = F.Rmin; R <= F.Rmin + 4 && !legjobb; R++) {
         // a legkevesebb körre jut a legtöbb idő; ha nem megy, eggyel több körrel próbáljuk
@@ -394,15 +560,25 @@
           if (beo.kemeny > 0) continue;
           var par = parositas(F, R, beo, rnd);
           if (par.buntetes >= 1000) continue;
-          var pont = par.buntetes + beo.puha;
-          if (!legjobb || pont < legjobb.pont) legjobb = { pont: pont, korok: par.korok };
-          if (pont < 0.5 || most() > start + ido * 0.7) break;
+          // 13. rész: közös mérce (az előzményekkel együtt), és az „ellenfél-első” változat is – a jobbik marad
+          par.buntetes = ismetlesSzam(F, par.korok).pont;
+          if (par.buntetes > korlat.pont) {
+            var ny = parositasNyitott(F, R, beo, rnd, par, Math.min(veg, most() + Math.max(300, ido * 0.25)));
+            if (ny && ny.buntetes < par.buntetes) par = ny;
+          }
+          if (par.buntetes > korlat.pont) par.buntetes = cserelJavit(F, par.korok, rnd, Math.min(veg, most() + 200));
+          var pont = 1000 * par.buntetes + beo.puha;   // 13. rész: elsődleges az ismétlés, utána a puha szempontok
+          if (!legjobb || pont < legjobb.pont) legjobb = { pont: pont, korok: par.korok, ism: par.buntetes };
+          if (legjobb.ism <= korlat.pont && (pont < 0.5 || most() > start + ido * 0.35)) break;
+          if (most() > start + ido * 0.7 && !opciok.tovabb) break;
         }
       }
       if (!legjobb) return { hiba: 'Nem találtam szabályos menetrendet. Próbáld újra, vagy adj hozzá pályát.' };
     }
     var menetrend = osszerak(V, F, legjobb ? legjobb.korok : []);
-    return { menetrend: menetrend, jelentes: ellenor(V, menetrend), forras: 'generalt' };
+    var jel13 = ellenor(V, menetrend);
+    jel13.ismetles.korlat = korlat;   // az elkerülhetetlen ismétlések legkisebb száma
+    return { menetrend: menetrend, jelentes: jel13, forras: 'generalt' };
   }
 
   // ---------------------------------------------------------
@@ -527,7 +703,11 @@
     var pMin = U ? Math.min.apply(null, pihen) : 0, pMax = U ? Math.max.apply(null, pihen) : 0;
     if (pMax - pMin > 1) figy.push('egyenetlen pihenő (' + pMin + '–' + pMax + ' kör)');
     var osszPerc = (mr || []).reduce(function (s, k) { return s + (k.perc || 0) + (Number(V.beallit.valtasPerc) || 0); }, 0);
-    return { hibak: hibak, figyelmeztetesek: figy, korok: (mr || []).length, allomasKorok: allomasKorok, pihenoMin: pMin, pihenoMax: pMax, osszPerc: osszPerc };
+    // 13. rész: az ismétlések részletesen (kik és hányszor) – a Sorsolás képernyő listájához
+    var ismL = Object.keys(parok).filter(function (k) { return parok[k] > 1; }).map(function (k) { var x = k.split('|'); return { a: x[0], b: x[1], db: parok[k] }; });
+    var ismCsL = Object.keys(egysCs).filter(function (k) { return egysCs[k] > 1; }).map(function (k) { var x = k.split('>'); return { u: x[0], t: Number(x[1]), db: egysCs[k] }; });
+    return { hibak: hibak, figyelmeztetesek: figy, korok: (mr || []).length, allomasKorok: allomasKorok, pihenoMin: pMin, pihenoMax: pMax, osszPerc: osszPerc,
+      ismetles: { par: ism, csapat: ismCs, lista: ismL, csapatLista: ismCsL } };
   }
 
 
@@ -933,7 +1113,7 @@
       maradt: marad && !fB.length, extraKorok: ujResz.length, elhagyva: elhagyva, rovidit: elhagyva > 0 || (!!regi.rovidit && !letszamValt) };
   }
 
-  var Sorsolo = { feladat: feladat, general: general, ellenor: ellenor, csapatSorsolas: csapatSorsolas, folytatas: folytatas,
+  var Sorsolo = { feladat: feladat, general: general, ismetlesKorlat: ismetlesKorlat, ismetlesSzam: ismetlesSzam, ellenor: ellenor, csapatSorsolas: csapatSorsolas, folytatas: folytatas,
     bajnoksagTerv: bajnoksagTerv, generalBajnoksag: generalBajnoksag, ellenorBajnoksag: ellenorBajnoksag, korbeVer: korbeVer };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sorsolo;
   else g.Sorsolo = Sorsolo;

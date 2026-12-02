@@ -26,7 +26,8 @@
   ];
 
   var SABLONOK = [
-    { id: 'karacsony', nev: 'Karácsonyi Kupa', leiras: '4 fős csapatok párokban · 7 pálya: 2 bowling, 2 biliárd, darts, csocsó, shuffleboard · saját beírás',
+    // 13. rész: a listában nem látszik (rejtett) – a felállást a program a beállításokból ismeri fel (karacsonyiMegfelel)
+    { id: 'karacsony', rejtett: true, nev: 'Karácsonyi Kupa', leiras: '4 fős csapatok párokban · 7 pálya: 2 bowling, 2 biliárd, darts, csocsó, shuffleboard · saját beírás',
       beallit: { jatekosok: 28, meret: 4, maradek: 'nagyobb', bontas: 2, kulonbseg: 'B', osszIdo: 150, valtasPerc: 4 },
       jatekok: KARACSONY_JATEKOK },
     { id: 'kviz', nev: 'Kvízest', leiras: '5 fős csapatok egyben · kvíz, mindenki egyszerre, 6 forduló · versenybíró írja be',
@@ -52,24 +53,41 @@
   var EGYBOWL_JATEKOK = KARACSONY_JATEKOK.map(function (j) { return j.id === 'BOW' ? Object.assign({}, j, { palyak: 1, hanyszor: 1 }) : j; });
   var EGYBOWL_MENETREND = {"6":[{"bowling":[0],"meccsek":[{"allomas":"BIL1","a":9,"b":11},{"allomas":"BIL2","a":10,"b":4},{"allomas":"DARTS","a":8,"b":2},{"allomas":"CSOCSO","a":5,"b":7},{"allomas":"SHUF","a":3,"b":6}]},{"bowling":[1],"meccsek":[{"allomas":"BIL1","a":9,"b":0},{"allomas":"BIL2","a":7,"b":10},{"allomas":"DARTS","a":5,"b":11},{"allomas":"CSOCSO","a":6,"b":8},{"allomas":"SHUF","a":1,"b":4}]},{"bowling":[2],"meccsek":[{"allomas":"BIL1","a":0,"b":6},{"allomas":"BIL2","a":7,"b":2},{"allomas":"DARTS","a":9,"b":3},{"allomas":"CSOCSO","a":11,"b":1},{"allomas":"SHUF","a":10,"b":8}]},{"bowling":[3],"meccsek":[{"allomas":"BIL1","a":8,"b":5},{"allomas":"BIL2","a":3,"b":1},{"allomas":"DARTS","a":0,"b":10},{"allomas":"CSOCSO","a":9,"b":4},{"allomas":"SHUF","a":2,"b":11}]},{"bowling":[4],"meccsek":[{"allomas":"BIL1","a":11,"b":6},{"allomas":"BIL2","a":2,"b":4},{"allomas":"DARTS","a":1,"b":7},{"allomas":"CSOCSO","a":10,"b":3},{"allomas":"SHUF","a":0,"b":5}]},{"bowling":[5],"meccsek":[{"allomas":"BIL1","a":3,"b":5},{"allomas":"BIL2","a":1,"b":8},{"allomas":"DARTS","a":6,"b":4},{"allomas":"CSOCSO","a":2,"b":0},{"allomas":"SHUF","a":7,"b":9}]}]};
 
-  // A menetrendet befolyásoló mezők a karácsonyi sablon melyik változatának felelnek meg: 'alap' | 'egybowl' | null
-  function karacsonyiValtozat(V) {
-    if (!V || V.sablonId !== 'karacsony') return null;
+  // A menetrendet befolyásoló mezők a karácsonyi felállás melyik változatának felelnek meg: 'alap' | 'egybowl' | null
+  // 13. rész: sablon-azonosító nélkül, a beállításokból (4 fős csapatok párokban + a játékok tulajdonságai) –
+  // így saját sablonból vagy kézzel összerakva is felismeri. map: sablon-játék → a verseny saját játék-azonosítója.
+  function karacsonyiMegfelel(V) {
+    if (!V) return null;
     var b = V.beallit || {};
     if (Number(b.meret) !== 4 || Number(b.bontas) !== 2) return null;
-    var kulcs = function (l) {
-      // a sorrend nem számít: az állomások úgyis párhuzamosan futnak
-      return JSON.stringify((l || []).map(function (j) { return [j.id, j.tipus, j.szint, Number(j.palyak), Number(j.hanyszor), !!j.egyszerre]; }).sort());
+    var kulcs = function (j) { return JSON.stringify([j.tipus, j.szint === 'csapat' ? 'csapat' : 'egyseg', Number(j.palyak), Number(j.hanyszor), !!j.egyszerre]); };
+    var probal = function (minta, valt) {
+      var l = V.jatekok || [];
+      if (l.length !== minta.length) return null;
+      var hasz = {}, map = {}, ok = true;
+      // előbb az azonos azonosítójú (sablonból jövő) játékok, utána a többi a tulajdonságai szerint
+      minta.forEach(function (mj) { l.forEach(function (j, i) { if (!map[mj.id] && !hasz[i] && j.id === mj.id && kulcs(j) === kulcs(mj)) { map[mj.id] = j.id; hasz[i] = 1; } }); });
+      minta.forEach(function (mj) {
+        if (map[mj.id]) return;
+        for (var i = 0; i < l.length; i++) if (!hasz[i] && kulcs(l[i]) === kulcs(mj)) { map[mj.id] = l[i].id; hasz[i] = 1; return; }
+        ok = false;
+      });
+      return ok ? { valt: valt, map: map } : null;
     };
-    var k = kulcs(V.jatekok);
-    return k === kulcs(KARACSONY_JATEKOK) ? 'alap' : k === kulcs(EGYBOWL_JATEKOK) ? 'egybowl' : null;
+    return probal(KARACSONY_JATEKOK, 'alap') || probal(EGYBOWL_JATEKOK, 'egybowl');
   }
+  function karacsonyiValtozat(V) { var m = karacsonyiMegfelel(V); return m ? m.valt : null; }
   function karacsonyiE(V) { return karacsonyiValtozat(V) !== null; }
   // 13. rész: Karácsonyi sablon, de az ellenőrzött menetrend nem használható – miért (a közelebbi változathoz mérve).
   // null: nem karácsonyi sablon; []: minden egyezik (az ellenőrzött menetrend jön)
   function karacsonyiElteres(V) {
-    if (!V || V.sablonId !== 'karacsony') return null;
+    if (!V) return null;
+    var idk = {}; KARACSONY_JATEKOK.forEach(function (j) { idk[j.id] = 1; });
+    var sablonbol = V.sablonId === 'karacsony' || (V.jatekok || []).filter(function (j) { return idk[j.id]; }).length >= 3;   // saját sablonból is
+    if (!sablonbol) return null;
     var b = V.beallit || {}, ki = [], T = (V.csapatok || []).length;
+    var mf = karacsonyiMegfelel(V);
+    if (mf && karacsonyiMenetrend(T, mf.valt)) return [];
     if (Number(b.meret) !== 4) ki.push('csapatméret: ' + b.meret + ' fő (a sablonban 4)');
     if (Number(b.bontas) !== 2) ki.push('a csapatok nem párokban játszanak (a sablonban párokban)');
     var MEZO = [['tipus', 'típus'], ['szint', 'ki játssza'], ['palyak', 'pályák'], ['hanyszor', 'hányszor'], ['egyszerre', 'mindenki egyszerre']];
@@ -106,7 +124,7 @@
     });
   }
 
-  var Sablonok = { LISTA: SABLONOK, karacsonyiE: karacsonyiE, karacsonyiValtozat: karacsonyiValtozat, karacsonyiMenetrend: karacsonyiMenetrend, karacsonyiElteres: karacsonyiElteres };
+  var Sablonok = { LISTA: SABLONOK, karacsonyiMegfelel: karacsonyiMegfelel, karacsonyiE: karacsonyiE, karacsonyiValtozat: karacsonyiValtozat, karacsonyiMenetrend: karacsonyiMenetrend, karacsonyiElteres: karacsonyiElteres };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sablonok;
   else g.Sablonok = Sablonok;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
