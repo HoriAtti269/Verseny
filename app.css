@@ -282,6 +282,10 @@ a.gomb { color: var(--zold); }
   html.ny-qr .qrlista { grid-template-columns: repeat(3, 1fr); gap: 8mm; }
   html.ny-qr .qrkartya { border: 1px solid #999; break-inside: avoid; color: #000; }
   html.ny-qr .qrkartya .tagok { color: #333; }
+  /* 13. rész: a rejtett (de helyet foglaló) képernyő-tartalom ne nyúljon át egy üres 2. lapra – ami nem a QR-lista, az
+     nyomtatáskor el is tűnik; a lista „szülei” nem kapnak helyet. (Régi böngésző :has nélkül: a régi viselkedés marad.) */
+  html.ny-qr body *:not(:has(.qrlista)):not(.qrlista):not(.qrlista *) { display: none !important; }
+  html.ny-qr body *:has(.qrlista) { margin: 0 !important; padding: 0 !important; min-height: 0 !important; border: 0 !important; box-shadow: none !important; }
   html.ny-mr .sz-csaknyomt { display: block; font-size: 16px; margin-bottom: 8px; color: #000; }
   html.ny-mr .sz-mrkeret { overflow: visible; background: #fff; color: #000; padding: 0; border-radius: 0; }
   html.ny-mr .sz-mr td, html.ny-mr .sz-mr th { border: 1px solid #999; color: #000; }

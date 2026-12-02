@@ -116,13 +116,27 @@
 
   function oldalKulcs(meccs, oldal) { return meccs + '|' + oldal; }
   function utolsoBeirasok(beirasok) {
-    var t = {};
-    (beirasok || []).forEach(function (b) {
+    var t = {}, f = {};
+    (beirasok || []).forEach(function (b, i) {
       var k = oldalKulcs(b.meccs, b.oldal);
       if (!t[k] || Number(b.ido) >= Number(t[k].ido)) t[k] = b;
+      // 13. rész: csapatszintű oldalnál (t…) a csapat több egysége is beírhat – forrásonként a legutolsó (sorrend: idő, azon belül a beírás sorrendje)
+      if (/^t\d+$/.test(String(b.oldal))) { var ff = f[k] = f[k] || {}, fk = String(b.forras || ''); if (!ff[fk] || Number(b.ido) >= Number(ff[fk].e.ido)) ff[fk] = { e: b, i: i }; }
     });
     Object.keys(t).forEach(function (k) { if (t[k].adat == null) delete t[k]; });
+    Object.defineProperty(t, '_forrasok', { value: f, enumerable: false });   // a kulcsok listájában nem jelenik meg
     return t;
+  }
+  // 13. rész: egy csapatszintű oldal két (vagy több) egysége eltérő eredményt írt be → a beírások listája, különben null.
+  // Az Admin beírása / döntése mindig felülír; az Admin utáni beírások számítanak.
+  function oldalUtkozes(u, kulcs) {
+    var f = u && u._forrasok && u._forrasok[kulcs], ut = u && u[kulcs];
+    if (!f || !ut || ut.forras === 'admin') return null;
+    var utana = function (x) { return !f.admin || Number(x.e.ido) > Number(f.admin.e.ido) || (Number(x.e.ido) === Number(f.admin.e.ido) && x.i > f.admin.i); };
+    var l = Object.keys(f).filter(function (s) { return s !== 'admin' && f[s].e.adat != null && utana(f[s]); }).map(function (s) { return f[s]; });
+    if (l.length < 2) return null;
+    var a0 = JSON.stringify(l[0].e.adat);
+    return l.some(function (x) { return JSON.stringify(x.e.adat) !== a0; }) ? l.sort(function (x, y) { return (Number(x.e.ido) - Number(y.e.ido)) || (x.i - y.i); }).map(function (x) { return x.e; }) : null;
   }
 
   // ---------------------------------------------------------
@@ -161,15 +175,18 @@
       var cel = Number(e.cel);
       if (e.irany === 'le') {
         if (da.sz === 0 && db.sz === 0) return { gyoztes: null, folA: 0 };
+        if (da.sz !== 0 && db.sz !== 0 && e.lejart === 'vezeto') return { gyoztes: da.sz < db.sz ? 'a' : da.sz > db.sz ? 'b' : 'd', folA: vag((db.sz - da.sz) / cel) };
         return { gyoztes: da.sz === 0 ? 'a' : db.sz === 0 ? 'b' : 'd', folA: vag((db.sz - da.sz) / cel) };
       }
       if (da.sz === cel && db.sz === cel) return { gyoztes: null, folA: 0 };
+      // 13. rész: ha senki nem érte el a célt (lejárt az idő), választható: döntetlen (alap) vagy a vezető nyer
+      if (da.sz !== cel && db.sz !== cel && e.lejart === 'vezeto') return { gyoztes: da.sz > db.sz ? 'a' : da.sz < db.sz ? 'b' : 'd', folA: vag((da.sz - db.sz) / cel) };
       return { gyoztes: da.sz === cel ? 'a' : db.sz === cel ? 'b' : 'd', folA: vag((da.sz - db.sz) / cel) };
     }
     if (e.mod === 'tobb') {
       if (da.kesz !== db.kesz) return { gyoztes: null, folA: 0 };
       var ft = vag((da.sz - db.sz) / (Number(e.skala) || Number(e.max) || 1));
-      if (!da.kesz) return { gyoztes: 'd', folA: ft };
+      if (!da.kesz) return { gyoztes: e.lejart === 'vezeto' ? (da.sz > db.sz ? 'a' : da.sz < db.sz ? 'b' : 'd') : 'd', folA: ft };
       return { gyoztes: da.sz > db.sz ? 'a' : da.sz < db.sz ? 'b' : 'd', folA: ft };
     }
     return { gyoztes: null, folA: 0 };
@@ -179,7 +196,8 @@
   function meccsAllapot(m, u) {
     var j = m.jatek;
     if (j.tipus === 'pontgyujto') {
-      var e1 = u[oldalKulcs(m.id, m.oldalak[0])];
+      var e1 = u[oldalKulcs(m.id, m.oldalak[0])], ut1 = oldalUtkozes(u, oldalKulcs(m.id, m.oldalak[0]));
+      if (ut1) return { allapot: 'utkozes', elteres: ut1 };
       return e1 && ervenyesAdat(j, e1.adat) ? { allapot: 'ok', sz: e1.adat.sz, forras: e1.forras } : { allapot: 'ures' };
     }
     var a = m.oldalak[0], b = m.oldalak[1];
@@ -199,6 +217,9 @@
       if (sz && (irany === 0 || sz.folA * irany > 0)) folA = sz.folA;
       return { allapot: 'ok', admin: true, gyoztes: g, folA: folA, da: da, db: db };
     }
+    // 13. rész: a csapat két egysége eltérően írta be ugyanazt az oldalt → ütközés
+    var utA = oldalUtkozes(u, oldalKulcs(m.id, a)), utB = oldalUtkozes(u, oldalKulcs(m.id, b));
+    if (utA || utB) return { allapot: 'utkozes', da: da, db: db, elteres: (utA || []).concat(utB || []) };
     if (!da && !db) return { allapot: 'ures' };
     if (!da || !db) return { allapot: 'felig', da: da, db: db };
     if (sz.gyoztes === null) return { allapot: 'utkozes', da: da, db: db };
@@ -822,7 +843,7 @@
 
   var Logika = {
     formatumFor: formatumFor, tempoBlokkok: tempoBlokkok, tempoBlokk: tempoBlokk, tempoStopE: tempoStopE, tempoAllapot: tempoAllapot, kovKor: kovKor, szakaszKesz: szakaszKesz,
-    fuggoMeccsek: fuggoMeccsek,
+    fuggoMeccsek: fuggoMeccsek, oldalUtkozes: oldalUtkozes,
     MIN_JATEKOS: MIN_JATEKOS, MAX_JATEKOS: MAX_JATEKOS, MAX_EGYENI: MAX_EGYENI,
     eloszt: eloszt, csapatBeosztas: csapatBeosztas, valtozatok: valtozatok, egysegSzam: egysegSzam, hatekonySzint: hatekonySzint,
     oldalCsapat: oldalCsapat, oldalEgysegek: oldalEgysegek, oldalTagok: oldalTagok, oldalNev: oldalNev, oldalRovidNev: oldalRovidNev, tagNevek: tagNevek,

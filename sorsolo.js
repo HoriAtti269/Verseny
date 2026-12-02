@@ -365,9 +365,11 @@
       var d = F.allomas[i];
       if (d.h < 1) return { hiba: d.j.nev + ': legalább 1-szer kell játszani.' };
       if (d.parharc && d.csapat && F.T < 2) return { hiba: d.j.nev + ': legalább 2 csapat kell.' };
+      // 13. rész: a javasolt „hányszor” értékek (h ± 1, legalább 1), amelyekkel a meccsszám páros lesz – „Javítsd N-re” gombok
+      var N13 = d.csapat ? F.T : F.U, jav13 = [d.h - 1, d.h + 1].filter(function (x) { return x >= 1 && x <= 60 && (N13 % 2 === 1); });
       if (V.kvota && V.kvota[d.id] && d.parharc && d.ossz % 2) return { hiba: d.j.nev + ': a hátralévő meccsek száma (' + d.ossz + ' résztvevő-meccs) páratlan, így valakinek kimaradna egy meccs. Változtass a „hányszor” mezőn.' };
-      if (!(V.kvota && V.kvota[d.id]) && d.parharc && ((d.csapat ? F.T : F.U) * d.h) % 2) {
-        return { hiba: d.j.nev + ': ' + (d.csapat ? F.T : F.U) + ' résztvevő × ' + d.h + ' meccs páratlan szám, így valakinek kimaradna egy meccs. Írj páros számot a „hányszor” mezőbe (' + (d.h - 1 || 2) + ' vagy ' + (d.h + 1) + ').' };
+      if (!(V.kvota && V.kvota[d.id]) && d.parharc && (N13 * d.h) % 2) {
+        return { hiba: d.j.nev + ': ' + N13 + ' résztvevő × ' + d.h + ' meccs páratlan szám, így valakinek kimaradna egy meccs. Írj páros számot a „hányszor” mezőbe (' + jav13.join(' vagy ') + ').', javit: { jatekId: d.id, nev: d.j.nev, ertekek: jav13 } };
       }
     }
     if (F.Rmin > 150) return { hiba: 'Túl sok kör jönne ki (' + F.Rmin + '). Adj hozzá pályát, vagy csökkentsd, hányszor játsszák.' };

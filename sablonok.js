@@ -65,6 +65,32 @@
     return k === kulcs(KARACSONY_JATEKOK) ? 'alap' : k === kulcs(EGYBOWL_JATEKOK) ? 'egybowl' : null;
   }
   function karacsonyiE(V) { return karacsonyiValtozat(V) !== null; }
+  // 13. rész: Karácsonyi sablon, de az ellenőrzött menetrend nem használható – miért (a közelebbi változathoz mérve).
+  // null: nem karácsonyi sablon; []: minden egyezik (az ellenőrzött menetrend jön)
+  function karacsonyiElteres(V) {
+    if (!V || V.sablonId !== 'karacsony') return null;
+    var b = V.beallit || {}, ki = [], T = (V.csapatok || []).length;
+    if (Number(b.meret) !== 4) ki.push('csapatméret: ' + b.meret + ' fő (a sablonban 4)');
+    if (Number(b.bontas) !== 2) ki.push('a csapatok nem párokban játszanak (a sablonban párokban)');
+    var MEZO = [['tipus', 'típus'], ['szint', 'ki játssza'], ['palyak', 'pályák'], ['hanyszor', 'hányszor'], ['egyszerre', 'mindenki egyszerre']];
+    var ert = function (j, f) { var v = j[f]; return f === 'egyszerre' ? (v ? 'igen' : 'nem') : f === 'szint' ? (v === 'csapat' ? 'a csapat' : 'az egység') : f === 'tipus' ? (v === 'pontgyujto' ? 'pontgyűjtő' : 'párharc') : String(Number(v)); };
+    var elter = function (minta) {
+      var l = [], van = {};
+      (V.jatekok || []).forEach(function (j) { van[j.id] = j; });
+      minta.forEach(function (mj) {
+        var j = van[mj.id];
+        if (!j) { l.push(mj.nev + ': nincs a játékok között'); return; }
+        delete van[mj.id];
+        MEZO.forEach(function (f) { if (ert(j, f[0]) !== ert(mj, f[0])) l.push(mj.nev + ' – ' + f[1] + ': ' + ert(j, f[0]) + ' (a sablonban ' + ert(mj, f[0]) + ')'); });
+      });
+      Object.keys(van).forEach(function (id) { l.push((van[id].nev || id) + ': új játék (a sablonban nincs)'); });
+      return l;
+    };
+    var ea = elter(KARACSONY_JATEKOK), ee = elter(EGYBOWL_JATEKOK), valt = ee.length < ea.length ? 'egybowl' : 'alap';
+    ki = ki.concat(valt === 'egybowl' ? ee : ea);
+    if (!karacsonyiMenetrend(T, valt)) ki.push(T + ' csapat (ellenőrzött menetrend ' + (valt === 'egybowl' ? '6' : '6–9') + ' csapatra van)');
+    return ki;
+  }
 
   // Régi formátum → új menetrend (azonosítók nélkül; a sorsoló számozza); valt: 'alap' (alapból) | 'egybowl'
   function karacsonyiMenetrend(T, valt) {
@@ -80,7 +106,7 @@
     });
   }
 
-  var Sablonok = { LISTA: SABLONOK, karacsonyiE: karacsonyiE, karacsonyiValtozat: karacsonyiValtozat, karacsonyiMenetrend: karacsonyiMenetrend };
+  var Sablonok = { LISTA: SABLONOK, karacsonyiE: karacsonyiE, karacsonyiValtozat: karacsonyiValtozat, karacsonyiMenetrend: karacsonyiMenetrend, karacsonyiElteres: karacsonyiElteres };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sablonok;
   else g.Sablonok = Sablonok;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

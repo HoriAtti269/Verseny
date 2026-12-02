@@ -98,6 +98,24 @@
       render(kvJelez);
     }).catch(function () { A.kapcsolat = false; render(false); });
   }
+  // 13. rész: körindítás előtt – ami a már elindult körökben hiányzik / ütközik, és a ki nem jelölt pihenők
+  function korHianySzoveg(c) {
+    var u = utolsok(), most = { h: 0, u: 0 }, kor = { h: 0, u: 0 }, pih = 0;
+    meccsek().forEach(function (m) {
+      if (m.kor > c.kor || !L.meccsKesz(m)) return;
+      var a = L.meccsAllapot(m, u).allapot, x = m.kor === c.kor ? most : kor;
+      if (a === 'ures' || a === 'felig') x.h++; else if (a === 'utkozes') x.u++;
+    });
+    L.korIgenyek(c, c.kor, A.szerver.beirasok).forEach(function (ig) {
+      var v = ig.db > 0 && !ig.plusz ? L.pihenoValasztas(c, A.szerver.beirasok, c.kor, ig.oldal) : null;
+      if (v && v.valasztott.length < v.db) pih++;
+    });
+    var l = [];
+    if (most.h || most.u) l.push('a(z) ' + c.kor + '. körben ' + [most.h ? most.h + ' eredmény hiányzik' : '', most.u ? most.u + ' ütközik' : ''].filter(Boolean).join(', '));
+    if (kor.h || kor.u) l.push('a korábbi körökben ' + [kor.h ? kor.h + ' hiányzik' : '', kor.u ? kor.u + ' ütközik' : ''].filter(Boolean).join(', '));
+    if (pih) l.push('még nincs kijelölve, ki pihen (' + pih + ' helyen)');
+    return l.length ? '\n\nFigyelem: ' + l.join('; ') + '. (Később is beírható / javítható.)' : '';
+  }
   // ---- 13. rész: körkezelés a telefonokon ----
   function korokSz(k) {
     k = (k || []).slice().sort(function (a, b) { return a - b; });
@@ -259,7 +277,7 @@
     if (szelesE()) return szelesNezetHtml();
     var h = fejHtml();
     if (!A.kapcsolat) h += '<div class="uzenet hiba">Nincs kapcsolat – újrapróbálom…</div>';
-    if (A.uzenet) h += '<div class="uzenet ' + A.uzenet.tipus + '" data-akcio="uzenetBe">' + esc(A.uzenet.szoveg) + '</div>';
+    if (A.uzenet) h += '<div class="uzenet ' + A.uzenet.tipus + '" data-akcio="uzenetBe">' + esc(A.uzenet.szoveg) + '</div>' + javitGombokHtml(A.uzenet.javit);
     if (A.pinKell) return h + pinHtml();
     if (A.nezet === 'sugo' && A.admin && SG) return h + sugoOldalHtml() + menuHtml();
     if (A.urlap) return h + urlapHtml();
@@ -289,6 +307,26 @@
     if (st.allapot === 'utkozes') return '<span class="cimke hiba">ütközés</span>';
     if (st.allapot === 'felig') return '<span class="cimke var">1/2 beírva</span>';
     return '<span class="cimke ures">' + (st.fuggo ? 'még nem dőlt el' : 'nincs beírva') + '</span>';
+  }
+
+  // ---- 13. rész: ki írta be (csapatszintű oldalnál a csapat melyik egysége) ----
+  function forrasNev(f) {
+    var c = cfg(), x = /^csapat:u(\d+)$/.exec(String(f || ''));
+    if (x) { var tg = L.tagNevek(c, 'u' + x[1]); return L.oldalRovidNev(c, 'u' + x[1]) + (tg ? ' (' + tg + ')' : ''); }
+    return f === 'admin' ? 'Admin' : f === 'biro' ? 'versenybíró' : 'a csapat';
+  }
+  // eltérő beírás doboza (a csapat két egysége mást írt be ugyanarra)
+  function elteresHtml(m, st) {
+    if (!st || !st.elteres || !st.elteres.length) return '';
+    return '<div class="uzenet hiba" data-uj9="1" data-uj13="1">Eltérő beírás ugyanarra: ' + st.elteres.map(function (b) { return esc(forrasNev(b.forras)) + ': ' + esc(adatSzoveg(m.jatek, b.adat)); }).join(' · ') +
+      '. Egyeztessetek, és írjátok be újra a helyeset – vagy az Admin dönt.</div>';
+  }
+  // csapatszintű oldal: ki írta be (ha egység írta)
+  function beirtaHtml(m, oldal) {
+    if (!/^t\d+$/.test(oldal) || K() < 2) return '';
+    var uu = utolsok(), e = uu[L.oldalKulcs(m.id, oldal)];
+    if (L.oldalUtkozes && L.oldalUtkozes(uu, L.oldalKulcs(m.id, oldal))) return '';   // ütközésnél a piros doboz mindkettőt mutatja
+    return e && /^csapat:u/.test(String(e.forras)) ? '<span class="tagok" data-uj9="1" data-uj13="1">Beírta: ' + esc(forrasNev(e.forras)) + '</span>' : '';
   }
 
   // ---- Eredmény szövegesen ----
@@ -371,6 +409,7 @@
     h += '<div class="cim" style="font-size:22px">' + esc(m.jatek.nev + palyaSzoveg(m)) + '</div>';
     if (m.jatek.tipus === 'parharc') h += '<div style="font-size:14px">vs. ' + nevTag(m.oldalak[0] === oldal ? m.oldalak[1] : m.oldalak[0]) + '</div>';
     var oss = osszegzes(m, st, oldal); if (oss) h += '<div style="font-size:15px;font-weight:600">' + esc(oss) + '</div>';
+    h += beirtaHtml(m, oldal) + elteresHtml(m, st);
     h += kulonbsegHtml(r, oldal, sajat || oldal.charAt(0) === 't');
     if (m.jatek.beiras === 'biro') h += '<span class="tagok">Ezt a versenybíró írja be.</span>';
     else if (sajat && r <= cfg().kor) h += '<button class="gomb sotetg" data-akcio="beir" data-meccs="' + m.id + '" data-oldal="' + oldal + '">' + (st.allapot === 'ures' || st.allapot === 'felig' && !L.utolsoBeirasok(A.szerver.beirasok)[L.oldalKulcs(m.id, oldal)] ? 'Eredmény beírása' : 'Beírás javítása') + '</button>';
@@ -538,6 +577,7 @@
     if (egy) {
       if (m0.jatek.tipus === 'parharc') h += '<div class="sotet"><span>' + nevTag(te0.oldal) + '</span><span class="halv">vs.</span><span>' + nevTag(m0.oldalak[0] === te0.oldal ? m0.oldalak[1] : m0.oldalak[0]) + '</span></div>';
       h += '<div class="kartya">' + tetelHtml(te0, 0, true, false) + '</div>';
+      h += tarsBeirtaHtml(te0);
       if (m0.jatek.tipus === 'parharc') {
         var masik = m0.oldalak[0] === te0.oldal ? m0.oldalak[1] : m0.oldalak[0], me = utolsok()[L.oldalKulcs(m0.id, masik)];
         if (me) {
@@ -554,7 +594,28 @@
       });
       h += '</div>';
     }
+    if (U.mod === 'csapat') h += pihenEmlekHtml(U.tetelek);
     h += '<button class="gomb fo nagy" data-akcio="kuldes"' + (A.kuld ? ' disabled' : '') + '>' + (A.kuld ? 'Küldés…' : 'Beküldés') + '</button>';
+    return h;
+  }
+  // 13. rész: csapatszintű oldal – a csapat másik egysége már beírta
+  function tarsBeirtaHtml(te) {
+    if (!/^t\d+$/.test(te.oldal) || !A.en || A.en.tipus !== 'u') return '';
+    var f = (utolsok()._forrasok || {})[L.oldalKulcs(te.m.id, te.oldal)] || {}, sajat = 'csapat:u' + A.en.azon;
+    var mas = Object.keys(f).filter(function (k) { return k !== sajat && /^csapat:u/.test(k) && f[k].e.adat != null; });
+    if (!mas.length) return '';
+    return '<div class="sotet" data-uj9="1" data-uj13="1"><span class="kicsi">A csapattársaitok már beírták</span>' + mas.map(function (k) { return '<span>' + esc(forrasNev(k)) + ': <b>' + esc(adatSzoveg(te.m.jatek, f[k].e.adat)) + '</b></span>'; }).join('') +
+      '<span style="font-size:13px;color:var(--szoveg2)">Ha ti mást írtok be, ütközés lesz – egyeztessetek előtte.</span></div>';
+  }
+  // 13. rész: pihenő-emlékeztető a beírásnál – ha ebben a körben valakinek pihennie kell, és még nincs kijelölve
+  function pihenEmlekHtml(tetelek) {
+    var c = cfg(), h = '', volt = {};
+    tetelek.forEach(function (te) {
+      var kulcs = te.m.kor + '|' + te.oldal; if (volt[kulcs]) return; volt[kulcs] = 1;
+      var v = L.pihenoValasztas(c, A.szerver.beirasok, te.m.kor, te.oldal);
+      if (!v || v.valasztott.length >= v.db) return;
+      h += '<div class="uzenet info" data-uj9="1" data-uj13="1" style="display:flex;flex-direction:column;gap:6px;cursor:default"><b>Ne felejtsétek: ebben a körben ' + v.db + ' fő pihen – még nincs kijelölve, ki.</b>' + kulonbsegHtml(te.m.kor, te.oldal, true) + '</div>';
+    });
     return h;
   }
 
@@ -571,8 +632,10 @@
       var e = u[L.oldalKulcs(m.id, o)];
       h += '<div class="kartya"><span>' + nevTag(o) + '</span><span>' + esc(gyD ? (gyD === 'd' ? 'döntetlen' : (gyD === 'a') === (oi === 0) ? 'nyert' : 'vesztett') + ' (Admin döntés)' : e ? adatSzoveg(m.jatek, e.adat) + (e.forras === 'admin' ? ' (Admin írta)' : e.forras === 'biro' ? ' (bíró írta)' : '') : 'még nincs beírva') + '</span>' +
         '<button class="gomb vilagos" data-akcio="adminUrlap" data-oldal="' + o + '">Adat szerkesztése</button></div>';
+      h += beirtaHtml(m, o);
       h += kulonbsegHtml(m.kor, o, false);
     });
+    h += elteresHtml(m, st);
     if (m.jatek.tipus === 'parharc') {
       var ad = u[L.oldalKulcs(m.id, 'admin')];
       h += '<div class="sotet"><span class="kicsi">Admin döntés (felülír mindent)' + (m.kieses ? ' – ki jutott tovább' : '') + sg('admin_dontes') + '</span>' +
@@ -647,8 +710,8 @@
     }
     var lista = A.allasFul === 'egyseg' ? a.egysegek : a.csapatok;
     var parharc = (c.jatekok || []).some(function (j) { return j.tipus === 'parharc'; });
-    var gr2 = parharc ? '' : ' style="grid-template-columns:26px minmax(0,1fr) 60px"';
-    h += '<div class="tabla"><div class="tsor fej2"' + gr2 + '><span>#</span><span>' + (A.allasFul === 'egyseg' ? egysegSzo(c.beallit).toUpperCase() : egyeni ? 'JÁTÉKOS' : 'CSAPAT') + '</span><span class="j">P</span>' + (parharc ? '<span class="j">GY</span><span class="j">FÖL</span>' : '') + '</div>';
+    var gr2 = parharc ? ' style="grid-template-columns:26px minmax(0,1fr) 46px 28px 56px"' : ' style="grid-template-columns:26px minmax(0,1fr) 60px"';
+    h += '<div class="tabla"><div class="tsor fej2"' + gr2 + '><span>#</span><span>' + (A.allasFul === 'egyseg' ? egysegSzo(c.beallit).toUpperCase() : egyeni ? 'JÁTÉKOS' : 'CSAPAT') + '</span><span class="j">P</span>' + (parharc ? '<span class="j">GY</span><span class="j">FÖLÉNY</span>' : '') + '</div>';
     lista.forEach(function (x, i) {
       var dob = x.hely <= 3;   // holtversenyben azonos hely (1., 1., 3.)
       h += '<div class="tsor' + (dob ? ' dobogo' : '') + '"' + gr2 + '><span class="hely">' + x.hely + '</span><span class="nev">' + esc(x.nev) +
@@ -656,7 +719,7 @@
         '<span class="j"><b>' + szamF(x.pont) + '</b></span>' + (parharc ? '<span class="j">' + x.gy + '</span><span class="j" style="color:var(--szurke)">' + szamF(x.fol.toFixed(2)) + '</span>' : '') + '</div>';
     });
     h += '</div>';
-    if (parharc) h += '<span class="kicsi" style="text-transform:none">P = pont (győzelem 3, döntetlen 1) · GY = győzelem · FÖL = fölény-index · holtversenynél: GY, FÖL, Buchholz; ha ezután is egyenlők, azonos helyezés</span>';
+    if (parharc) h += '<span class="kicsi" style="text-transform:none">P = pont (győzelem 3, döntetlen 1) · GY = győzelem · FÖLÉNY = mennyivel nyertetek vagy kaptatok ki: minden párharc −1 és +1 közötti számot ad (a pontkülönbség a játék legnagyobb pontjához mérve, pl. darts 301-nél 150 pont előny = +0,5), ezek összege · holtversenynél: GY, FÖLÉNY, Buchholz; ha ezután is egyenlők, azonos helyezés' + sg('folenyindex') + '</span>';
     else h += '<span class="kicsi" style="text-transform:none">Egyenlő pontszámnál azonos helyezés (1., 1., 3.)</span>';
     return h;
   }
@@ -1338,24 +1401,62 @@
     A.sorsolt = null; A.lepes = 2; A.sablonNev = null; vazMeretez(true);
   }
   // A csapatok szerkezetét a létszámhoz igazítja (nevek megmaradnak)
+  // 13. rész: névmegőrző újraelosztás – a párok / egységek együtt maradnak; kevesebb csapatnál először az üres csapatok
+  // esnek ki; a több nevet tartalmazó csapat / egység kapja a nagyobb létszámot; a fölösleg a csapaton belül az üres
+  // helyekre kerül. Vissza: a kieső nevek listája („Név (Csapat)”) – ezekről a hívó megerősítést kér.
   function vazMeretez(ujra) {
-    var V = A.V; if (!V) return;
-    var be = L.csapatBeosztas(V.beallit.jatekosok, V.beallit.meret, V.beallit.maradek); if (!be) return;
+    var V = A.V; if (!V) return [];
+    var be = L.csapatBeosztas(V.beallit.jatekosok, V.beallit.meret, V.beallit.maradek); if (!be) return [];
     var K2 = L.egysegSzam(V.beallit), regi = V.csapatok || [];
     var aktualis = regi.map(function (c) { return (c.egysegek || []).reduce(function (s, e) { return s + (e.tagok || []).length; }, 0); });
     var egyezik = !ujra && regi.length === be.csapat && regi.every(function (c) { return (c.egysegek || []).length === K2; }) &&
       aktualis.slice().sort().join() === be.meretek.slice().sort().join();
-    if (egyezik) return;
-    var tagok = function (c) { var l = []; (c.egysegek || []).forEach(function (e) { (e.tagok || []).forEach(function (t) { l.push(t); }); }); return l; };
-    V.csapatok = be.meretek.map(function (m, t) {
-      var r = regi[t] || {}, rt = tagok(r);
-      return { nev: r.nev || '', egysegek: L.eloszt(m, K2).map(function (us, k) {
-        var re = (r.egysegek || [])[k] || {};
-        var sajat = rt.splice(0, us); while (sajat.length < us) sajat.push('');
-        return { nev: re.nev || '', tagok: sajat };
-      }) };
+    if (egyezik) return [];
+    var vanNev = function (x) { return !!(x && String(x).trim()); };
+    var tagLista = function (c) { var l = []; (c.egysegek || []).forEach(function (e) { (e.tagok || []).forEach(function (t) { l.push(t); }); }); return l; };
+    var tagDb = function (c) { return tagLista(c).filter(vanNev).length; };
+    var nevDb = function (c) { return tagDb(c) + (vanNev(c.nev) ? 1 : 0) + (c.egysegek || []).filter(function (e) { return vanNev(e.nev); }).length; };
+    var csNev = function (c, i) { return vanNev(c.nev) ? String(c.nev).trim() : (i + 1) + '. csapat'; };
+    var kiesik = [], idx = regi.map(function (c, i) { return i; }), marad = idx;
+    if (regi.length > be.csapat) {
+      // kevesebb csapat: először az üresek (hátulról), utána a legkevesebb nevet tartalmazók (hátulról)
+      var ki = idx.slice().sort(function (a, b) { return (nevDb(regi[a]) - nevDb(regi[b])) || (b - a); }).slice(0, regi.length - be.csapat);
+      marad = idx.filter(function (i) { return ki.indexOf(i) < 0; });
+      ki.sort(function (a, b) { return a - b; }).forEach(function (i) { tagLista(regi[i]).filter(vanNev).forEach(function (n) { kiesik.push(n + ' (' + csNev(regi[i], i) + ')'); }); if (!tagDb(regi[i]) && vanNev(regi[i].nev)) kiesik.push('„' + String(regi[i].nev).trim() + '” csapat neve'); });
+    }
+    var lista = marad.map(function (i) { return { r: regi[i], i: i }; });
+    while (lista.length < be.csapat) lista.push({ r: {}, i: regi.length + lista.length });
+    // létszámok: a több taggal rendelkező csapat kapja a nagyobbat (egyenlőnél a sorrend marad)
+    var meretek = be.meretek.slice().sort(function (a, b) { return b - a; }), meretOf = [];
+    lista.map(function (x, i) { return i; }).sort(function (a, b) { return (tagDb(lista[b].r) - tagDb(lista[a].r)) || (a - b); }).forEach(function (ci, k) { meretOf[ci] = meretek[k]; });
+    V.csapatok = lista.map(function (x, t) {
+      var r = x.r, re = r.egysegek || [], us = L.eloszt(meretOf[t], K2), ue = [], k, keszlet = [];
+      for (k = 0; k < K2; k++) ue.push({ nev: (re[k] || {}).nev || '', tagok: ((re[k] || {}).tagok || []).slice() });
+      re.slice(K2).forEach(function (e) { (e.tagok || []).forEach(function (n) { if (vanNev(n)) keszlet.push(n); }); });   // megszűnő egység tagjai
+      var usOf = [];
+      ue.map(function (e, i) { return i; }).sort(function (a, b) { return (ue[b].tagok.filter(vanNev).length - ue[a].tagok.filter(vanNev).length) || (a - b); }).forEach(function (ei, i) { usOf[ei] = us[i]; });
+      ue.forEach(function (e, i) {
+        while (e.tagok.length > usOf[i]) {   // szűkül: előbb az üres helyek mennek, utána a hátsó név a csapat készletébe
+          var ur = -1; for (var q = e.tagok.length - 1; q >= 0; q--) if (!vanNev(e.tagok[q])) { ur = q; break; }
+          if (ur >= 0) e.tagok.splice(ur, 1); else keszlet.push(e.tagok.pop());
+        }
+        while (e.tagok.length < usOf[i]) e.tagok.push('');
+      });
+      // a készlet a csapat üres helyeire kerül; ami nem fér el, kiesik
+      ue.forEach(function (e) { for (var q = 0; q < e.tagok.length && keszlet.length; q++) if (!vanNev(e.tagok[q])) e.tagok[q] = keszlet.shift(); });
+      keszlet.forEach(function (n) { kiesik.push(n + ' (' + csNev(r, x.i) + ')'); });
+      return { nev: r.nev || '', egysegek: ue };
     });
     A.sorsolt = null;
+    return kiesik;
+  }
+  // 13. rész: létszám / csapatméret / maradék / bontás változtatása – ha nevek esnének ki, előbb megerősítés (Mégse = minden marad)
+  function meretezBiztos(valtoztat) {
+    var elotte = masol(A.V);
+    valtoztat();
+    var ki = vazMeretez(false);
+    if (ki.length && !confirm('A változás miatt ' + (ki.length === 1 ? 'ez a név kiesik' : 'ez a ' + ki.length + ' név kiesik') + ' a beosztásból:\n\n' + ki.join('\n') + '\n\nMehet? (Mégse: minden marad a régiben.)')) { A.V = elotte; return false; }
+    return true;
   }
   function vazMent() {
     var V = A.V;
@@ -1541,6 +1642,11 @@
       '<span style="font-size:13px;color:var(--szoveg2)">' + (sajat ? 'Saját tempó: nincs kör – ha egy meccs mindkét fele ráér, mehet. A játékosok az „Indulunk” gombbal indítják a meccs óráját, a pályát a program osztja ki.' :
         'Körönként: az Admin indítja a köröket, mindenki a kiírt pályán játszik.') + '</span>';
   }
+  // 13. rész: „Ha lejár az idő” – döntetlen (alap) vagy a vezető nyer (Célig és Több pont módban)
+  function lejartHtml(e) {
+    return '<div data-uj9="1" data-uj13="1" style="display:flex;flex-direction:column;gap:6px"><span class="kicsi">HA LEJÁR AZ IDŐ' + sg('lejart') + '</span><div class="racs2">' +
+      jv('lejart', 'dontetlen', 'Döntetlen', e.lejart !== 'vezeto') + jv('lejart', 'vezeto', 'A vezető nyer', e.lejart === 'vezeto') + '</div></div>';
+  }
   function jv(mezo, ertek, cimke, akt) { return '<button class="gomb ' + (akt ? 'valasztva' : 'vilagos') + '" data-akcio="jset" data-mezo="' + mezo + '" data-ertek="' + ertek + '">' + cimke + '</button>'; }
   function jmezo(cimke, ut, ertek, tipus, sk) {
     return '<label class="mezocim">' + (sk ? '<span class="sugo-cimsor">' + cimke + sg(sk) + '</span>' : cimke) + '<input class="mezo" data-jm="' + ut + '"' + (tipus === 'szam' ? ' inputmode="numeric"' : '') + ' value="' + esc(ertek == null ? '' : ertek) + '"></label>';
@@ -1607,10 +1713,10 @@
         h += '<span class="tagok">Győzelem / döntetlen / vereség.</span><div class="sor"><span style="font-weight:600">Plusz szám a holtversenyhez' + sg('plusz_szam') + '</span>' + jv('gydSzam', e.szam ? 'false' : 'true', e.szam ? 'Be' : 'Ki', !!e.szam) + '</div>';
         if (e.szam) h += '<div class="racs2">' + jmezo('MI A SZÁM', 'eredmeny.szam.cimke', e.szam.cimke, null, 'szam_mi') + jmezo('MAX.', 'eredmeny.szam.max', e.szam.max, 'szam') + '</div><div class="racs2">' + jv('jobb', 'kevesebb', 'Kevesebb a jobb', e.szam.jobb === 'kevesebb') + jv('jobb', 'tobb', 'Több a jobb', e.szam.jobb !== 'kevesebb') + '</div>';
       } else if (e.mod === 'cel') {
-        h += '<span class="tagok">Aki eléri a célt, nyer. Ha lejár az idő: döntetlen.</span><div class="racs2">' + jv('irany', 'fel', 'Felfelé (gólok)', e.irany !== 'le') + jv('irany', 'le', 'Lefelé (darts 301)', e.irany === 'le') + '</div>';
+        h += '<span class="tagok">Aki eléri a célt, nyer. Ha lejár az idő: ' + (e.lejart === 'vezeto' ? 'aki közelebb jár a célhoz, nyer (egyenlőnél döntetlen).' : 'döntetlen.') + '</span>' + lejartHtml(e) + '<div class="racs2">' + jv('irany', 'fel', 'Felfelé (gólok)', e.irany !== 'le') + jv('irany', 'le', 'Lefelé (darts 301)', e.irany === 'le') + '</div>';
         h += jmezo(e.irany === 'le' ? 'KEZDŐPONT' : 'CÉL', 'eredmeny.cel', e.cel, 'szam', 'cel|irany') + jmezo(KERDES, 'eredmeny.cimke', e.cimke, null, 'kerdes');
       } else {
-        h += '<span class="tagok">A több pont nyer. Ha lejár az idő: döntetlen.</span>' + jmezo('LEGNAGYOBB BEÍRHATÓ SZÁM', 'eredmeny.max', e.max, 'szam', 'max') + jmezo(KERDES, 'eredmeny.cimke', e.cimke, null, 'kerdes');
+        h += '<span class="tagok">A több pont nyer. Ha lejár az idő: ' + (e.lejart === 'vezeto' ? 'a több pont nyer (egyenlőnél döntetlen).' : 'döntetlen.') + '</span>' + lejartHtml(e) + jmezo('LEGNAGYOBB BEÍRHATÓ SZÁM', 'eredmeny.max', e.max, 'szam', 'max') + jmezo(KERDES, 'eredmeny.cimke', e.cimke, null, 'kerdes');
       }
       // egyéni, többjátékos verseny: a játék saját tabellája szerinti helyezés kerül az összesítésbe
       if (egy && !L.bajnoksagE(A.V)) {
@@ -1634,6 +1740,7 @@
         else { j.eredmeny = { mod: 'gyd', szam: null }; j.egyszerre = false; }
         return;
       case 'egyszerre': j.egyszerre = ertek === 'true'; if (j.egyszerre) { j.perc = j.perc || 8; j.hol = j.hol || 'vegen'; } return;
+      case 'lejart': if (ertek === 'vezeto') e.lejart = 'vezeto'; else delete e.lejart; return;
       case 'mod':
         if (e.mod === ertek) return;
         j.eredmeny = ertek === 'cel' ? { mod: 'cel', cel: 10, irany: 'fel', cimke: '' } : ertek === 'tobb' ? { mod: 'tobb', max: 30, cimke: '' } : { mod: 'gyd', szam: null };
@@ -1655,6 +1762,7 @@
 
   function lepes4() {
     var V = A.V, K2 = L.egysegSzam(V.beallit), egyeni = Number(V.beallit.meret) === 1, h = '<h1>' + (egyeni ? 'Játékosok' : 'Csapatok') + sg(egyeni ? 'jatekosnevek' : 'nevek') + '</h1>';
+    h += nevEllenorHtml(V);
     if (egyeni) {
       h += '<div class="kartya">';
       V.csapatok.forEach(function (c, t) { h += '<input class="mezo" aria-label="' + (t + 1) + '. játékos" placeholder="' + (t + 1) + '. játékos" data-vaz="' + t + '.egyeni" value="' + esc(c.nev) + '" maxlength="30">'; });
@@ -1673,6 +1781,36 @@
     });
     return h + tovabbGomb();
   }
+  // 13. rész: üres tagnév, azonos csapat- / egység- / játékosnév – figyelmeztetés (nem tiltás)
+  function nevEllenor(V) {
+    var ki = [], egyeni = Number(V.beallit.meret) === 1, K2 = L.egysegSzam(V.beallit), ures = function (x) { return !String(x || '').trim(); };
+    var kis = function (x) { return String(x || '').trim().toLowerCase(); }, csN = {}, szemely = {};
+    (V.csapatok || []).forEach(function (c, t) {
+      if (c.ki) return;
+      if (egyeni) { if (ures(c.nev)) ki.push((t + 1) + '. játékos: nincs neve'); }
+      else {
+        var cn = String(c.nev || '').trim() || (t + 1) + '. csapat';
+        (csN[kis(cn)] = csN[kis(cn)] || []).push(cn);
+        var eN = {};
+        (c.egysegek || []).forEach(function (e, k) {
+          var hol = cn + (K2 > 1 ? ' · ' + (String(e.nev || '').trim() || (k + 1) + '. ' + egysegSzo(V.beallit)) : '');
+          if (K2 > 1 && !ures(e.nev)) { if (eN[kis(e.nev)]) ki.push(cn + ': két ' + egysegSzo(V.beallit) + ' neve is „' + String(e.nev).trim() + '”'); eN[kis(e.nev)] = 1; }
+          (e.tagok || []).forEach(function (tg, i) { if (ures(tg)) ki.push(hol + ': a(z) ' + (i + 1) + '. tag neve üres'); else (szemely[kis(tg)] = szemely[kis(tg)] || []).push(String(tg).trim()); });
+        });
+      }
+      if (egyeni && !ures(c.nev)) (szemely[kis(c.nev)] = szemely[kis(c.nev)] || []).push(String(c.nev).trim());
+    });
+    Object.keys(csN).forEach(function (k) { if (csN[k].length > 1) ki.push(csN[k].length + ' csapat neve is „' + csN[k][0] + '”'); });
+    Object.keys(szemely).forEach(function (k) { if (szemely[k].length > 1) ki.push('„' + szemely[k][0] + '” ' + (szemely[k].length === 2 ? 'kétszer' : szemely[k].length + ' alkalommal') + ' szerepel'); });
+    return ki;
+  }
+  function nevEllenorHtml(V) {
+    var l = nevEllenor(V);
+    if (!l.length) return '';
+    return '<div class="uzenet info" data-uj9="1" data-uj13="1" style="cursor:default;display:flex;flex-direction:column;gap:4px"><b>Ellenőrizd a neveket' + sg('nev_ellenor') + '</b>' +
+      l.slice(0, 12).map(function (x) { return '<span>• ' + esc(x) + '</span>'; }).join('') + (l.length > 12 ? '<span>… és még ' + (l.length - 12) + '</span>' : '') +
+      '<span style="font-size:13px">Üres név a QR-kártyán és az Állásban üres sorként látszik; az egyforma nevek összekeverhetők. Így is tovább lehet lépni.</span></div>';
+  }
   function vazBeir(ut, ertek) {
     var r = ut.split('.'), c = A.V.csapatok[Number(r[0])];
     if (r[1] === 'egyeni') { c.nev = ertek; c.egysegek[0].tagok[0] = ertek; return; }
@@ -1681,11 +1819,25 @@
     if (r[2] === 'nev') e.nev = ertek; else e.tagok[Number(r[2].slice(1))] = ertek;
   }
 
+  // 13. rész: „Javítsd N-re” – páratlan meccsszámnál a „hányszor” egy kattintással javítható
+  function javitGombokHtml(jv2) {
+    if (!jv2 || !jv2.ertekek || !jv2.ertekek.length) return '';
+    return '<div class="racs2" data-uj9="1" data-uj13="1">' + jv2.ertekek.map(function (n) { return '<button class="gomb fo" data-akcio="hanyszorJavit" data-jatek="' + esc(jv2.jatekId) + '" data-ertek="' + n + '">' + esc(jv2.nev) + ': javítsd ' + n + '-re</button>'; }).join('') + sg('hanyszor_javit') + '</div>';
+  }
+  // 13. rész: Karácsonyi sablon, de nem az ellenőrzött menetrend készül → miért
+  function karacsonyElteresHtml(S2) {
+    if (!SB.karacsonyiElteres || (S2 && (S2.hiba || S2.forras === 'sablon'))) return '';
+    var el = SB.karacsonyiElteres(A.V);
+    if (!el || !el.length) return '';
+    return '<div class="uzenet hiba" data-uj9="1" data-uj13="1" style="cursor:default;display:flex;flex-direction:column;gap:4px"><b>Karácsonyi Kupa sablon – de NEM az előre ellenőrzött menetrend ' + (S2 ? 'készült' : 'fog készülni') + sg('karacsony_elteres') + '</b>' +
+      el.map(function (x) { return '<span>• ' + esc(x) + '</span>'; }).join('') + '<span style="font-size:13px">Helyette az általános sorsoló dolgozik: ismétlődő párosítások lehetnek. Ha az ellenőrzött menetrendet szeretnéd, állítsd vissza ezeket a sablon szerint.</span></div>';
+  }
   function lepes5() {
     var h = '<h1>Sorsolás' + sg('sorsolas|start') + '</h1>', S2 = A.sorsolt;
     if (A.sorsolasFut) return h + '<div class="sotet"><h2>Sorsolás…</h2><span class="halv">A menetrend készül és ellenőrződik (néhány másodperc).</span></div>';
+    if (!S2) h += karacsonyElteresHtml(null);
     if (!S2) h += '<div class="sotet"><span>A Sorsolás véletlenszerűen osztja a csapatokat a helyekre, elkészíti a menetrendet, és automatikusan ellenőrzi.</span></div>';
-    else if (S2.hiba) h += '<div class="uzenet hiba">' + esc(S2.hiba) + '</div>';
+    else if (S2.hiba) h += '<div class="uzenet hiba">' + esc(S2.hiba) + '</div>' + javitGombokHtml(S2.javit);
     else {
       var j = S2.jelentes;
       // időmérés nélkül csak a körök száma látszik, idő és időtúllépés nincs
@@ -1707,6 +1859,7 @@
         h += '<div class="kicsi">Csoportok</div><div class="sotet" style="gap:4px">' + S2.agrajz.csoportok.map(function (cs, g) { return '<span style="font-size:14px"><b>' + L.csoportNev(g) + ':</b> ' + esc(cs.map(function (o) { return L.oldalNev(vcfg, o); }).join(', ')) + '</span>'; }).join('') + '</div>';
       } else h += '<div class="kicsi">Csapatok a sorsolás után</div><div class="sotet" style="gap:4px">' + A.V.csapatok.map(function (c, t) { return '<span style="font-size:14px">' + (t + 1) + '. ' + esc(c.nev || '(név nélkül)') + '</span>'; }).join('') + '</div>';
     }
+    h += karacsonyElteresHtml(S2);
     var startOk = S2 && !S2.hiba && !S2.jelentes.hibak.length;
     h += '<div class="racs2"><button class="gomb masod" data-akcio="sorsol" style="color:var(--arany);border-color:var(--arany)">' + (S2 ? 'Újrasorsolás' : 'Sorsolás') + '</button><button class="gomb fo" data-akcio="start"' + (startOk ? '' : ' disabled') + '>Start (zárol)</button></div>';
     h += sablonMentGomb();
@@ -1725,7 +1878,7 @@
   function szelesNezetHtml() {
     var c = cfg(), fo = '';
     if (!A.kapcsolat) fo += '<div class="uzenet hiba">Nincs kapcsolat – újrapróbálom…</div>';
-    if (A.uzenet) fo += '<div class="uzenet ' + A.uzenet.tipus + '" data-akcio="uzenetBe">' + esc(A.uzenet.szoveg) + '</div>';
+    if (A.uzenet) fo += '<div class="uzenet ' + A.uzenet.tipus + '" data-akcio="uzenetBe">' + esc(A.uzenet.szoveg) + '</div>' + javitGombokHtml(A.uzenet.javit);
     if (A.nezet === 'sugo' && SG) fo += '<div class="sz-sugo">' + sugoOldalHtml() + '</div>';
     else if (A.nezet === 'allas') fo += szAllasHtml();
     else if (A.nezet === 'menetrend') fo += szMenetrendHtml();
@@ -2233,11 +2386,18 @@
     },
     kor: function (d) {
       var c = cfg();
-      if (d.ertek === 'kovetkezo' && c.kor && !confirm(L.tempoBlokk(c) ? 'Indul a(z) ' + L.kovKor(c) + '. kör? A saját tempós rész be nem fejezett meccsei később is beírhatók.' : (c.kor + 1) + '. kör indítása?')) return;
+      if (d.ertek === 'kovetkezo' && c.kor && !confirm((L.tempoBlokk(c) ? 'Indul a(z) ' + L.kovKor(c) + '. kör? A saját tempós rész be nem fejezett meccsei később is beírhatók.' : (c.kor + 1) + '. kör indítása?') + korHianySzoveg(c))) return;
       if (d.ertek === 'lezar' && !confirm('Lezárod a kört? Az óra 0-ra áll.')) return;
       kuld({ action: 'kor', pin: A.pin, cmd: d.ertek, varKor: c.kor || 0 }).then(function () { A.adminKor = null; return lekeres(); }).catch(function () { return lekeres(); });
     },
     javit: function (d) { A.javit = d.meccs; },
+    // 13. rész: „Javítsd N-re” (páratlan meccsszám) – beállításnál újrasorsol, futó verseny módosításánál újra ment
+    hanyszorJavit: function (d) {
+      var j = (A.V && A.V.jatekok || []).filter(function (x) { return x.id === d.jatek; })[0];
+      if (!j) return;
+      j.hanyszor = Number(d.ertek); A.uzenet = null; A.sorsolt = null;
+      if (A.M) AKCIO.modositMent(); else if (A.lepes === 5) AKCIO.sorsol();
+    },
     torlesKapcs: function () { A.eredmTorol = !A.eredmTorol; },
     visszaBeall: function () {
       if (!A.eredmTorol) { modNyit(false); return; }
@@ -2271,13 +2431,15 @@
         try { f = SR.folytatas(c, V, A.szerver.beirasok, { helye: M2.helye, ido: 2500 }); } catch (e) { f = { hiba: 'Sorsolási hiba: ' + e.message }; }
         A.uzenet = null;
         if (!f.hiba && f.jelentes.hibak.length) f.hiba = f.jelentes.hibak[0];
-        if (f.hiba) { A.uzenet = { tipus: 'hiba', szoveg: f.hiba }; render(true); return; }
+        if (f.hiba) { A.uzenet = { tipus: 'hiba', szoveg: f.hiba, javit: f.javit || null }; render(true); return; }
         var sz = (torolt.length ? 'Törlődik: ' + torolt.join(', ') + ' – a meccseivel és az eredményeivel együtt.\n' : '') +
           (f.maradt ? '' : 'A hátralévő körök újrasorsolódnak.\n') +
           (f.extraKorok ? f.extraKorok + ' új kör ' + (M2.helye === 'most' ? 'jön most.' : 'kerül a végére.') + '\n' : '') +
           (ujKod ? ujKod + ' új QR-kód kell (Vezérlő → Linkek és QR-kódok).\n' : '') +
           (f.jelentes.figyelmeztetesek.length ? f.jelentes.figyelmeztetesek.join('\n') + '\n' : '') +
           'A verseny ' + f.menetrend.length + ' körös lesz. Mehet?';
+        var ne3 = nevEllenor(V);
+        if (ne3.length) sz = 'Figyelem, a nevekkel gond lehet:\n' + ne3.slice(0, 10).join('\n') + (ne3.length > 10 ? '\n… és még ' + (ne3.length - 10) : '') + '\n\n' + sz;
         if (!confirm(sz)) { render(true); return; }
         kuld({ action: 'modosit', pin: A.pin, vazlat: { nev: V.nev, beallit: V.beallit, jatekok: V.jatekok, csapatok: V.csapatok, formatum: V.formatum }, menetrend: f.menetrend, agrajzok: f.agrajzok, rovidit: f.rovidit })
           .then(function () { A.M = null; A.V = null; A.szerkJatek = null; A.nezet = 'vezerlo'; siker('Módosítás mentve ✓'); return lekeres(); }).catch(function () {});
@@ -2305,6 +2467,7 @@
     lepes: function (d) { var n = Number(d.ertek); if (n < 1) return; if (n > 1 && !A.V) return; A.lepes = n; A.szerkJatek = null; window.scrollTo(0, 0); },
     tovabb: function () {
       if (A.lepes === 2 && !L.csapatBeosztas(A.V.beallit.jatekosok, A.V.beallit.meret, A.V.beallit.maradek)) { A.uzenet = { tipus: 'hiba', szoveg: 'Ebből a létszámból nem jön ki érvényes beosztás.' }; return; }
+      if (A.lepes === 4) { var ne = nevEllenor(A.V); if (ne.length && !confirm('Ellenőrizd a neveket:\n\n' + ne.slice(0, 15).join('\n') + (ne.length > 15 ? '\n… és még ' + (ne.length - 15) : '') + '\n\nÍgy is továbblépsz?')) return; }
       vazMent().then(function () { A.lepes++; A.szerkJatek = null; A.uzenet = null; window.scrollTo(0, 0); render(true); });
     },
     sablon: function (d) { sablonBetolt(SB.LISTA.filter(function (s) { return s.id === d.ertek; })[0], false); },
@@ -2331,9 +2494,12 @@
     },
     vset: function (d) {
       var b = A.V.beallit, v = /^\d+$/.test(d.ertek) ? Number(d.ertek) : d.ertek === 'true' ? true : d.ertek === 'false' ? false : d.ertek;
-      b[d.mezo] = v;
-      if (d.mezo === 'meret') { if (v === 1) b.bontas = 1; else if (Math.floor(v / Number(b.bontas || 1)) < 2) b.bontas = 1; }
-      if (['meret', 'maradek', 'bontas'].indexOf(d.mezo) >= 0) vazMeretez(false);
+      var allit = function () {
+        b = A.V.beallit; b[d.mezo] = v;
+        if (d.mezo === 'meret') { if (v === 1) b.bontas = 1; else if (Math.floor(v / Number(b.bontas || 1)) < 2) b.bontas = 1; }
+      };
+      if (['meret', 'maradek', 'bontas'].indexOf(d.mezo) >= 0) { if (!meretezBiztos(allit)) return; }
+      else allit();
       A.sorsolt = null;
     },
     szerk: function (d) { A.szerkJatek = d.ertek || null; },
@@ -2372,7 +2538,8 @@
       }, 50);
     },
     start: function () {
-      if (!confirm('START: a csapatok és a menetrend zárolva lesznek, és elkészülnek a kódok. Mehet?')) return;
+      var ne2 = nevEllenor(A.V);
+      if (!confirm((ne2.length ? 'Figyelem, a nevekkel gond lehet:\n' + ne2.slice(0, 10).join('\n') + (ne2.length > 10 ? '\n… és még ' + (ne2.length - 10) : '') + '\n\n' : '') + 'START: a csapatok és a menetrend zárolva lesznek, és elkészülnek a kódok. Mehet?')) return;
       vazMent().then(function () { return kuld({ action: 'start', pin: A.pin, menetrend: A.sorsolt.menetrend, agrajz: A.sorsolt.agrajz || null, agrajzok: A.sorsolt.agrajzok || null }); })
         .then(function () { A.nezet = 'vezerlo'; A.V = null; A.sorsolt = null; siker('A verseny elindult. Oszd ki a QR-kódokat, majd indítsd az 1. kört.'); return lekeres(); });
     }
@@ -2385,9 +2552,13 @@
     if (d.t === 'f') { A.V.formatum[d.mezo] = Math.max(min, Math.min(max, uj(Number(A.V.formatum[d.mezo]) || 0))); A.sorsolt = null; return; }
     if (d.t === 'jf') { var jj = A.V.jatekok.filter(function (x) { return x.id === A.szerkJatek; })[0]; jj.formatum[d.mezo] = Math.max(min, Math.min(max, uj(Number(jj.formatum[d.mezo]) || 0))); A.sorsolt = null; return; }
     if (d.t === 'v') {
-      var b = A.V.beallit;
-      b[d.mezo] = Math.max(min, Math.min(max, uj(Number(b[d.mezo]))));
-      if (d.mezo === 'jatekosok') { if (Number(b.meret) === 1 && b.jatekosok > L.MAX_EGYENI) b.meret = 2; vazMeretez(false); }
+      var allit = function () {
+        var b = A.V.beallit;
+        b[d.mezo] = Math.max(min, Math.min(max, uj(Number(b[d.mezo]))));
+        if (d.mezo === 'jatekosok' && Number(b.meret) === 1 && b.jatekosok > L.MAX_EGYENI) b.meret = 2;
+      };
+      if (d.mezo === 'jatekosok') { if (!meretezBiztos(allit)) return; }
+      else allit();
       A.sorsolt = null;
       return;
     }
@@ -2451,6 +2622,8 @@
     }
     // idő-mezők: a „Befejezés időre” előnézete a beírás után frissül
     if (el.dataset.ido) setTimeout(function () { render(false); }, 300);
+    // 13. rész: név-mező elhagyása után a név-ellenőrzés doboza frissül (ha épp nem ír senki)
+    if (el.dataset.vaz && A.lepes === 4) setTimeout(function () { render(false); }, 300);
   });
 
   // ---- Indulás ----

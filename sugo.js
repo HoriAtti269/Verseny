@@ -61,17 +61,20 @@
       ['szam_mi', 'Mi a szám / Max. / Több–kevesebb a jobb', 'A plusz szám neve a beírásnál, a legnagyobb értéke, és hogy a több vagy a kevesebb a jobb.'],
       ['irany', 'Irány (Célig)', 'Felfelé: 0-ról a célig, pl. gólok. Lefelé: a kezdőpontról 0-ig, pl. darts 301, ahol a 0 a kiszállás.'],
       ['cel', 'Cél / Kezdőpont', 'A célszám (felfelé) vagy a kezdőpont (lefelé).'],
+      ['lejart', 'Ha lejár az idő', 'Célig és Több pont módban: mi legyen, ha a meccs ideje lejár, és senki nem érte el a célt / nem fejezték be. Döntetlen (alap): mindkét fél 1 pontot kap. A vezető nyer: aki több pontot ért el (célig felfelé) vagy kevesebb maradt nála (lefelé, pl. darts 301), az nyer; egyenlőnél döntetlen. A fölény mindkét esetben a pontkülönbségből számol.'],
       ['beiras', 'Ki írja be', 'A résztvevők: mindkét fél beírja. Ha egyezik, elfogadva; ha eltér, ütközés, és az Admin dönt. Versenybíró: a bíró a saját QR-kódjával írja be az egész kört.'],
       ['kiegyenlit', 'Létszámkülönbség kiegyenlítése', 'Ki: ennél a játéknál nincs A/B kiegyenlítés. Csak eltérő méretű csapatoknál látszik.'],
       ['jatek_torles', 'Játék törlése / Kész', 'Törlés: a játék kikerül a listából (legalább egy marad). Kész: bezárja a szerkesztést.']
     ]],
     ['Beállítás – 4. Csapatok', [
       ['nevek', 'Csapat, egység és tag nevei', 'Az Állásban, a menetrendben és a QR-kártyákon látszanak. Az Admin futó verseny közben is átírhatja őket.'],
-      ['jatekosnevek', 'Játékosok (egyéni)', 'A játékosok nevei. Az Admin futó verseny közben is átírhatja őket.']
+      ['jatekosnevek', 'Játékosok (egyéni)', 'A játékosok nevei. Az Admin futó verseny közben is átírhatja őket.'],      ['nev_ellenor', 'Ellenőrizd a neveket', 'Figyelmeztet, ha egy tag neve üres, ha két csapatnak (vagy egy csapaton belül két egységnek) ugyanaz a neve, vagy ha ugyanaz a név kétszer szerepel. Nem tiltás: így is tovább lehet lépni, de a Tovább és a Start előtt még egyszer rákérdez. Az üres név a QR-kártyán és az Állásban üres sorként látszik.']
     ]],
     ['Beállítás – 5. Sorsolás', [
       ['sorsolas', 'Sorsolás / Újrasorsolás', 'Véletlenszerűen osztja a csapatokat a helyekre, elkészíti a menetrendet és ellenőrzi. Az Admin a Startig bármennyiszer újrasorsolhat.'],
       ['ellenorzes', 'Automatikus ellenőrzés', '✓ rendben. ✗ hiba: amíg van, a Start nem indítható. ! figyelmeztetés: megengedett, de újrasorsolással javulhat.'],
+      ['karacsony_elteres', 'Nem az ellenőrzött menetrend', 'A Karácsonyi Kupa sablonnál a program előre ellenőrzött, ismétlésmentes menetrendet használ (6–9 csapat; az „egy bowlingos” változat 6 csapat). Ha egy menetrendet befolyásoló beállítás eltér a sablontól (csapatméret, párok, játékok, pályák, hányszor, csapatszám), az általános sorsoló dolgozik – itt látszik, mi tér el. Ha az ellenőrzött menetrendet szeretnéd, állítsd vissza ezeket.'],
+      ['hanyszor_javit', 'Javítsd N-re', 'Ha egy párharcban a résztvevők száma × hányszor páratlan, valakinek kimaradna egy meccs. A gomb a „hányszor” mezőt a javasolt értékre állítja, és újrasorsol (futó verseny módosításánál újra ment).'],
       ['start', 'Start (zárol)', 'Zárolja a csapatokat és a menetrendet, és elkészülnek a QR-kódok. Utána az Admin a Vezérlőből indítja az 1. kört.']
     ]],
     ['Vezérlő', [
@@ -79,6 +82,7 @@
       ['szunet', 'Szünet / Folytatás', 'Az Admin megállítja, majd továbbengedi az órát.'],
       ['kor_lezaras', 'Kör lezárása', 'Az óra 0-ra áll, a kör véget ér. Az eredmények utána is beírhatók.'],
       ['allapotok', 'Elfogadva / hiányzik / ütközés', 'A kiválasztott kör meccsei. A számokkal választható a kör. Egy meccsre bökve az Admin javíthatja az eredményt.'],
+      ['folenyindex', 'Fölény', 'Az Állásban a holtverseny eldöntésére: minden párharc −1 és +1 közötti számot ad – a két fél pontkülönbsége a játék legnagyobb pontjához mérve (pl. darts 301-nél 150 pont előny = +0,5; „Ki nyert” módban plusz szám nélkül 0). A győztes pluszt, a vesztes ugyanannyi mínuszt kap; a táblázatban ezek összege látszik. Pontegyenlőségnél előbb a győzelmek száma, utána a fölény dönt.'],
       ['pihenok', 'Pihenők ebben a körben', 'B módban itt látszik, ki pihen. Ha még nincs kiválasztva, pirossal jelzi.'],
       ['qr', 'Linkek és QR-kódok', 'Csapatonként vagy egységenként egy kód, plusz a bírói kódok. Ezzel lépnek be a résztvevők.'],
       ['en_vagyok', 'Ez vagyok én', 'Ha az Admin maga is játszik: a saját nevénél megnyomva ezen a telefonon a Kör fülön a saját meccse is látszik, és be tudja írni az eredményét, mint bárki más. Az Admin-fülek megmaradnak. Ugyanez történik, ha az Admin a saját QR-kódját olvassa be. „Mégsem én”: megszünteti.'],
