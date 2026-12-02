@@ -42,6 +42,8 @@
   function keres(id) { return L.meccsKeres(cfg(), id, A.szerver.beirasok); }
   function utolsok() { return L.utolsoBeirasok(A.szerver.beirasok); }
   function jatek(id) { return L.jatekTar(cfg())[id]; }
+  // 13. rész: „Párok” / „Hármasok” / „Egységek”
+  function egysegTobbes(beallit) { var b = Number(beallit.bontas); return b === 2 ? 'Párok' : b === 3 ? 'Hármasok' : 'Egységek'; }
   function egysegSzo(beallit) { var K2 = L.egysegSzam(beallit); if (K2 === 1) return Number(beallit.meret) === 1 ? 'játékos' : 'csapat'; return Number(beallit.bontas) === 3 ? 'hármas' : 'pár'; }
   function nevTag(o) {
     var t = L.tagNevek(cfg(), o);
@@ -982,7 +984,14 @@
       return '<button class="chip" data-akcio="pdf" data-ertek="jatek" data-jatek="' + esc(j.id) + '"' + (A.kuld ? ' disabled' : '') + '>' + esc(j.nev) + '</button>';
     }).join('') + '</div>';
     h += '<span class="kicsi">Oklevelek az első három helyezettnek' + sg('oklevel') + '</span>';
-    if (!egyeni) h += '<div class="chipek">' + [['csapat', 'Csapatonként egy'], ['tag', 'Tagonként egy']].map(function (o) {
+    // 13. rész: ha a csapat párokra / hármasokra bomlik, azok külön versenye is kaphat oklevelet (egységenként egy)
+    var egyF = !egyeni && L.egysegSzam(c.beallit) > 1;
+    if (!egyF && A.oklMod === 'egyseg') A.oklMod = 'csapat';
+    if (egyF) h += '<div class="chipek" data-uj9="1" data-uj13="1">' + [['csapat', 'Csapatverseny'], ['egyseg', egysegTobbes(c.beallit)]].map(function (o) {
+      var akt = (A.oklMod === 'egyseg') === (o[0] === 'egyseg');
+      return '<button class="chip' + (akt ? ' akt' : '') + '" data-akcio="oklMod" data-ertek="' + (o[0] === 'egyseg' ? 'egyseg' : 'csapat') + '">' + o[1] + '</button>'; }).join('') + sg('oklevel_egyseg') + '</div>';
+    if (A.oklMod === 'egyseg') h += '<span style="font-size:13px;color:var(--szoveg2)" data-uj9="1" data-uj13="1">' + egysegTobbes(c.beallit) + ': az első három ' + egysegSzo(c.beallit) + ' kap oklevelet (' + egysegSzo(c.beallit) + 'onként egy, rajta a tagok nevei és a csapat).</span>';
+    else if (!egyeni) h += '<div class="chipek">' + [['csapat', 'Csapatonként egy'], ['tag', 'Tagonként egy']].map(function (o) {
       return '<button class="chip' + ((A.oklMod || 'csapat') === o[0] ? ' akt' : '') + '" data-akcio="oklMod" data-ertek="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
     h += pdfGomb('Oklevelek', 'oklevel');
     h += '<span style="font-size:13px;color:var(--szoveg2)">A PDF letöltődik, és a Google Drive „Versenymotor mentések” mappájába is bekerül.</span>';
