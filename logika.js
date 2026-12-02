@@ -95,12 +95,15 @@
 
   // beirasok megadásával a kieséses hivatkozások (K:, W:, L:) feloldódnak valódi oldalakra
   function meccsLista(cfg, beirasok) {
-    var lista = [], jt = jatekTar(cfg);
+    var lista = [], jt = jatekTar(cfg), K = K_(cfg);
     (cfg.menetrend || []).forEach(function (kor, r) {
       kor.meccsek.forEach(function (m) {
-        lista.push({ id: m.id, kor: r + 1, jatek: jt[m.jatek], jatekId: m.jatek, palya: m.palya, oldalak: m.oldalak.slice(), eredeti: m.oldalak,
+        var mm = { id: m.id, kor: r + 1, jatek: jt[m.jatek], jatekId: m.jatek, palya: m.palya, oldalak: m.oldalak.slice(), eredeti: m.oldalak,
           egyszerre: kor.tipus === 'egyszerre', kieses: kor.tipus === 'kieses', szakasz: kor.szakasz || null,
-          cimke: m.cimke || null, csoport: m.csoport == null ? null : m.csoport });
+          cimke: m.cimke || null, csoport: m.csoport == null ? null : m.csoport };
+        // 13. rész: csapatjáték, amit a párok külön írnak be (a csapaté az összeg) – a beíró egységek oldalai
+        if (paronkentE(mm.jatek, K) && /^t\d+$/.test(String(m.oldalak[0]))) mm.paronkent = oldalEgysegek(cfg, m.oldalak[0]).map(function (x) { return 'u' + x; });
+        lista.push(mm);
       });
     });
     if (beirasok && (cfg.agrajz || cfg.agrajzok)) feloldas(cfg, lista, utolsoBeirasok(beirasok));
@@ -111,6 +114,10 @@
     for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
     return null;
   }
+  // 13. rész: a csapatszintű pontgyűjtőt a párok (egységek) külön írják be, a csapaté az összeg
+  function paronkentE(j, K) { return !!(j && j.tipus === 'pontgyujto' && j.paronkent && j.szint === 'csapat' && (j.eredmeny || {}).mod !== 'helyezes' && K > 1 && !j.egyszerre); }
+  // beírható-e erre a meccsre ez az oldal (páronkéntinél a csapat egységei)
+  function beirhatoOldal(m, o) { return m.oldalak.indexOf(o) >= 0 || (!!m.paronkent && m.paronkent.indexOf(o) >= 0); }
   function valodiOldal(o) { return typeof o === 'string' && /^[ut]\d+$/.test(o); }
   function meccsKesz(m) { return valodiOldal(m.oldalak[0]) && (m.oldalak.length < 2 || valodiOldal(m.oldalak[1])); }
 
@@ -196,6 +203,16 @@
   function meccsAllapot(m, u) {
     var j = m.jatek;
     if (j.tipus === 'pontgyujto') {
+      if (m.paronkent) {
+        // 13. rész: páronként – kész, ha minden pár beírta (vagy az Admin a csapat összegét); félig, ha csak néhány
+        var et = u[oldalKulcs(m.id, m.oldalak[0])];
+        if (et && et.forras === 'admin' && ervenyesAdat(j, et.adat)) return { allapot: 'ok', sz: et.adat.sz, forras: 'admin' };
+        var reszek = m.paronkent.map(function (o) { var e = u[oldalKulcs(m.id, o)]; return e && ervenyesAdat(j, e.adat) ? { oldal: o, sz: e.adat.sz, forras: e.forras } : null; });
+        var van = reszek.filter(function (x) { return x; });
+        if (!van.length) return { allapot: 'ures', reszek: reszek };
+        if (van.length < reszek.length) return { allapot: 'felig', reszek: reszek };
+        return { allapot: 'ok', sz: van.reduce(function (a, x) { return a + Number(x.sz); }, 0), reszek: reszek };
+      }
       var e1 = u[oldalKulcs(m.id, m.oldalak[0])], ut1 = oldalUtkozes(u, oldalKulcs(m.id, m.oldalak[0]));
       if (ut1) return { allapot: 'utkozes', elteres: ut1 };
       return e1 && ervenyesAdat(j, e1.adat) ? { allapot: 'ok', sz: e1.adat.sz, forras: e1.forras } : { allapot: 'ures' };
@@ -293,8 +310,27 @@
     var ptTar = {};
     Object.keys(tablak).forEach(function (id) {
       var t = pontTablaZar(tablak[id], false);
-      if (t.ertek !== 'helyezes' || t.kesz) t.sorok.forEach(function (s) { jovair(s.oldal, s.pont, 0, null); });
+      if (t.ertek !== 'helyezes' || t.kesz) t.sorok.forEach(function (s) {
+        if (paronkentE(tablak[id].jatek, K)) csapatok[oldalCsapat(cfg, s.oldal)].pont += s.pont;   // a pároké külön (lent)
+        else jovair(s.oldal, s.pont, 0, null);
+      });
       ptTar[id] = t;
+      // 13. rész: páronként beírt csapatjáték – a párok saját táblája (helyezés a párok között), a Párok versenyébe
+      if (paronkentE(tablak[id].jatek, K)) {
+        var tbE = { jatek: tablak[id].jatek, sorok: {}, db: 0, ossz: 0 };
+        meccsek.forEach(function (m) {
+          if (m.jatekId !== id || !m.paronkent) return;
+          m.paronkent.forEach(function (o) {
+            var e = u[oldalKulcs(m.id, o)], ok2 = e && ervenyesAdat(m.jatek, e.adat);
+            tbE.ossz++;
+            if (!tbE.sorok[o]) tbE.sorok[o] = { oldal: o, nev: oldalNev(cfg, o), tagok: tagNevek(cfg, o), reszek: [], ossz: 0, pont: 0 };
+            if (ok2) { tbE.sorok[o].reszek.push(e.adat.sz); tbE.sorok[o].ossz += Number(e.adat.sz); tbE.db++; }
+          });
+        });
+        var tE = pontTablaZar(tbE, false);
+        if (tE.ertek !== 'helyezes' || tE.kesz) tE.sorok.forEach(function (s) { egysegek[Number(s.oldal.slice(1))].pont += s.pont; });
+        t.parok = tE;   // tájékoztató: a párok táblája ennél a játéknál
+      }
     });
     // Minden játéknak saját tábla, a játékok sorrendjében (a párharcé csak tájékoztató)
     var jatekTablak = (cfg.jatekok || []).map(function (j) { return j.tipus === 'pontgyujto' ? ptTar[j.id] : agrajzFor(cfg, j.id) ? koTabla(cfg, j, meccsek, u, false) : parharcTabla(cfg, j, meccsek, u, false); });
@@ -843,7 +879,7 @@
 
   var Logika = {
     formatumFor: formatumFor, tempoBlokkok: tempoBlokkok, tempoBlokk: tempoBlokk, tempoStopE: tempoStopE, tempoAllapot: tempoAllapot, kovKor: kovKor, szakaszKesz: szakaszKesz,
-    fuggoMeccsek: fuggoMeccsek, oldalUtkozes: oldalUtkozes,
+    fuggoMeccsek: fuggoMeccsek, oldalUtkozes: oldalUtkozes, paronkentE: paronkentE, beirhatoOldal: beirhatoOldal,
     MIN_JATEKOS: MIN_JATEKOS, MAX_JATEKOS: MAX_JATEKOS, MAX_EGYENI: MAX_EGYENI,
     eloszt: eloszt, csapatBeosztas: csapatBeosztas, valtozatok: valtozatok, egysegSzam: egysegSzam, hatekonySzint: hatekonySzint,
     oldalCsapat: oldalCsapat, oldalEgysegek: oldalEgysegek, oldalTagok: oldalTagok, oldalNev: oldalNev, oldalRovidNev: oldalRovidNev, tagNevek: tagNevek,
